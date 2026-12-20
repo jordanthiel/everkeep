@@ -27,11 +27,8 @@ jobs:
           node-version: '22'
           cache: npm
 
-      - name: Require production sharing configuration
+      - name: Verify production sharing and analytics settings
         run: node scripts/verify-release-sharing.mjs
-
-      - name: Require analytics source configuration
-        run: node -e "if (!process.env.EVERKEEP_SEGMENT_WRITE_KEY?.trim()) throw new Error('Set the EVERKEEP_SEGMENT_WRITE_KEY repository variable before releasing analytics-enabled installers.')"
 
       - name: Install dependencies
         run: npm ci

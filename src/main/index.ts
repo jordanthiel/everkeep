@@ -18,7 +18,7 @@ if (process.platform === 'win32') {
 
 function bootstrap(): void {
   if (app.isPackaged) app.setAsDefaultProtocolClient('everkeep')
-  initializeAnalytics({ writeKey: process.env.EVERKEEP_SEGMENT_WRITE_KEY || process.env.EVERKEEP_SEGMENT_BUILD_WRITE_KEY || '', userDataPath: app.getPath('userData'), version: app.getVersion() })
+  initializeAnalytics({ writeKey: process.env.EVERKEEP_SEGMENT_BUILD_WRITE_KEY || '', userDataPath: app.getPath('userData'), version: app.getVersion() })
   registerIpcHandlers()
   trackDesktop('app_opened')
   createMainWindow()

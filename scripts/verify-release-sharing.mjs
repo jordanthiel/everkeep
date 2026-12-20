@@ -1,5 +1,12 @@
 import { readFileSync } from 'node:fs'
 
+const { desktopAnalytics } = JSON.parse(readFileSync('package.json', 'utf8'))
+if (typeof desktopAnalytics !== 'boolean') throw new Error('Choose the desktop analytics setting in package.json.')
+if (desktopAnalytics && !process.env.EVERKEEP_SEGMENT_WRITE_KEY?.trim()) {
+  throw new Error('Set EVERKEEP_SEGMENT_WRITE_KEY before releasing analytics-enabled installers.')
+}
+if (!desktopAnalytics) console.log('Desktop analytics disabled for this release.')
+
 const value = process.env.EVERKEEP_SHARING_URL?.trim()
 if (!value) throw new Error('Set the EVERKEEP_SHARING_URL GitHub Actions repository variable before building releases.')
 const url = new URL(value)
@@ -11,6 +18,10 @@ if (url.protocol !== 'https:' || url.username || url.password || url.search || u
 if (process.argv.includes('--built')) {
   const bundle = readFileSync('out/main/index.js', 'utf8')
   if (!bundle.includes(JSON.stringify(value))) throw new Error('The desktop bundle is missing its sharing service URL.')
+  if (!desktopAnalytics && (bundle.includes('process.env.EVERKEEP_SEGMENT') ||
+    (process.env.EVERKEEP_SEGMENT_WRITE_KEY?.trim() && bundle.includes(process.env.EVERKEEP_SEGMENT_WRITE_KEY.trim())))) {
+    throw new Error('An analytics key or runtime override was included in a tracking-disabled build.')
+  }
   console.log('Verified sharing service URL is embedded in the desktop bundle.')
 } else {
   const response = await fetch(`${value}/api/config`, { signal: AbortSignal.timeout(15000) })

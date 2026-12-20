@@ -1,6 +1,7 @@
 {
   "name": "everkeep",
-  "version": "0.4.7",
+  "version": "0.4.8",
+  "desktopAnalytics": false,
   "description": "Modern local-first estate & life information organizer",
   "main": "./out/main/index.js",
   "author": "Everkeep",
