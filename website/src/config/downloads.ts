@@ -7,6 +7,7 @@ export interface Downloads {
   win: string
   releases: string
   version: string | null
+  downloadCount: number | null
 }
 
 // Always offer a working release page, even if GitHub's API is unavailable.
@@ -15,7 +16,8 @@ export const downloads: Downloads = {
   macIntel: `${repository}/releases/latest`,
   win: `${repository}/releases/latest`,
   releases: `${repository}/releases`,
-  version: null
+  version: null,
+  downloadCount: null
 }
 
 export function downloadsFromRelease(value: unknown): Downloads {
@@ -40,6 +42,12 @@ export function downloadsFromRelease(value: unknown): Downloads {
   return {
     ...downloads,
     version,
+    // Installer downloads are activity, not distinct people. Exclude update zips and metadata.
+    downloadCount: assets.filter((asset: Record<string, unknown> | null) =>
+      asset && asset.state === 'uploaded' && typeof asset.name === 'string' &&
+      [ `Everkeep-${version}-arm64.dmg`, `Everkeep-${version}.dmg`, 'Everkeep-win-x64.exe' ].includes(asset.name)
+    ).reduce((total: number, asset: Record<string, unknown>) =>
+      total + (typeof asset.download_count === 'number' && Number.isSafeInteger(asset.download_count) && asset.download_count >= 0 ? asset.download_count : 0), 0),
     mac: assetUrl(`Everkeep-${version}-arm64.dmg`),
     macIntel: assetUrl(`Everkeep-${version}.dmg`),
     win: assetUrl('Everkeep-win-x64.exe')

@@ -1,3 +1,4 @@
+import { testVaultKeys, testTransaction } from './fixtures/vault-keys'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Database from 'better-sqlite3'
 import { createHmac, randomUUID } from 'crypto'
@@ -20,9 +21,9 @@ beforeEach(() => {
   session = { id: 'cs_purchase', livemode: false, mode: 'payment', status: 'complete', payment_status: 'paid', payment_intent: 'pi_purchase', created: 1790000000, customer_details: { email: ' Buyer@Example.com ' }, line_items: { has_more: false, data: [{ quantity: 1, price: { id: 'price_lifetime' } }] } }
   stripeFails = false
   env = {
-    DB: { prepare: sql => new Statement(sql), batch: async () => [] }, AUTH: authFixture(() => {}),
+    DB: { transaction: testTransaction(db), prepare: sql => new Statement(sql), batch: async () => [] }, AUTH: authFixture(() => {}),
     FILES: { put: async () => {}, get: async () => null, delete: async () => {} },
-    PUBLIC_URL: 'https://everkeep.example/share', FROM_EMAIL: '', RESEND_API_KEY: '', DATA_KEY: 'configured', AUTH_SECRET: 'test-secret-'.repeat(5),
+    PUBLIC_URL: 'https://everkeep.example/share', FROM_EMAIL: '', RESEND_API_KEY: '', VAULT_KEYS: testVaultKeys(), AUTH_SECRET: 'test-secret-'.repeat(5),
     STRIPE_WEBHOOK_SECRET: secret, STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_LIFETIME_PRICE_ID: 'price_lifetime', STRIPE_LIVEMODE: false, STRIPE_PAYMENT_LINK_URL: 'https://buy.stripe.com/test_fixture'
   }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {

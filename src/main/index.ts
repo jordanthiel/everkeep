@@ -1,4 +1,5 @@
 import { queueAccessFile } from './files/AccessFileRequests'
+import { initializeAnalytics, trackDesktop, flushAnalytics } from './services/AnalyticsService'
 import { resolve } from 'path'
 import { BackupOpenRequests } from './files/BackupOpenRequests'
 import { IpcChannels } from '../shared/types/ipc'
@@ -17,7 +18,9 @@ if (process.platform === 'win32') {
 
 function bootstrap(): void {
   if (app.isPackaged) app.setAsDefaultProtocolClient('everkeep')
+  initializeAnalytics({ writeKey: process.env.EVERKEEP_SEGMENT_WRITE_KEY || process.env.EVERKEEP_SEGMENT_BUILD_WRITE_KEY || '', userDataPath: app.getPath('userData'), version: app.getVersion() })
   registerIpcHandlers()
+  trackDesktop('app_opened')
   createMainWindow()
   getUpdateService().start()
 
@@ -80,6 +83,10 @@ app.on('window-all-closed', () => {
   }
 })
 
-app.on('before-quit', () => {
-  shutdownVaultService()
+let analyticsFlushed = false
+app.on('before-quit', (event) => {
+  if (analyticsFlushed) return
+  event.preventDefault()
+  analyticsFlushed = true
+  void flushAnalytics().finally(() => { shutdownVaultService(); app.quit() })
 })

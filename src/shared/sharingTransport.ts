@@ -62,5 +62,11 @@ export class SharingTransport {
     this.setSession(result)
     return result.account
   }
-  async logout() { try { if (this.session) await this.request('/auth/logout', 'POST', {}) } finally { this.setSession(null) } }
+  async logout() {
+    // Capture the current Authorization header before clearing local credentials.
+    // A delayed response must never clear a subsequent sign-in.
+    const pending = this.session ? this.request('/auth/logout', 'POST', {}) : undefined
+    this.setSession(null)
+    await pending
+  }
 }

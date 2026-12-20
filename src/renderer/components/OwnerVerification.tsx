@@ -9,6 +9,6 @@ export function OwnerVerification({ onContinue, busy = false }: { onContinue: ()
   const [account, setAccount] = useState<Account | null>(null)
   return <div className="ek-sharing" style={{ padding: 0 }}>
     <SharingAccount client={getEverkeepApi().sharing} onChange={setAccount} ownerVault />
-    <Button disabled={busy || !account} onClick={onContinue}>{busy ? 'Checking access…' : 'Verify access and continue'}</Button>
+    <Button className="primary" disabled={busy || !account} onClick={onContinue}>{busy ? 'Checking access…' : 'Verify access and continue'}</Button>
   </div>
 }

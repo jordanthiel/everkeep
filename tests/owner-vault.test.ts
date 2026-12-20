@@ -1,3 +1,4 @@
+import { testVaultKeys, testTransaction } from './fixtures/vault-keys'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -10,6 +11,7 @@ import { RecentVaultsStore } from '../src/main/repositories/RecentVaultsStore'
 import { TEST_ARGON2_PARAMS } from '../src/main/security/EncryptionService'
 import { VaultService } from '../src/main/services/VaultService'
 import { SharingService } from '../src/main/services/SharingService'
+import { testDevice } from './fixtures/test-device'
 import { CreateVaultSchema } from '../src/shared/schemas/vault'
 
 const electron = vi.hoisted(() => ({ directory: '', send: vi.fn() }))
@@ -42,9 +44,9 @@ beforeEach(() => {
   db = new Database(':memory:'); db.exec(readFileSync('tests/fixtures/sharing-sqlite.sql', 'utf8'))
   const env: SharingEnv = {
     AUTH: authFixture((to, text) => mails.push({ to, text })),
-    DB: { prepare: sql => new Statement(sql), batch: async statements => db.transaction(() => statements.map(statement => { const query = statement as Statement; return db.prepare(query.sql).run(...query.values) }))() },
+    DB: { transaction: testTransaction(db), prepare: sql => new Statement(sql), batch: async statements => db.transaction(() => statements.map(statement => { const query = statement as Statement; return db.prepare(query.sql).run(...query.values) }))() },
     FILES: { put: async () => {}, get: async () => null, delete: async () => {} },
-    PUBLIC_URL: 'https://share.example.com', AUTH_SECRET: 'test-secret-'.repeat(5), DATA_KEY: Buffer.alloc(32, 7).toString('base64'), FROM_EMAIL: '', RESEND_API_KEY: ''
+    PUBLIC_URL: 'https://share.example.com', AUTH_SECRET: 'test-secret-'.repeat(5), VAULT_KEYS: testVaultKeys(), FROM_EMAIL: '', RESEND_API_KEY: ''
   }
   handler = createSharingHandler(env, { mail: async (to, _subject, text) => { mails.push({ to, text }) } })
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -52,7 +54,7 @@ beforeEach(() => {
     return handler(new Request(url, init))
   })
   vault = new VaultService({ recentStore: new RecentVaultsStore(join(root, 'recent.json')), argon2Params: TEST_ARGON2_PARAMS, attachmentsRootFactory: id => join(root, 'attachments', id) })
-  sharing = new SharingService(vault, 'https://share.example.com')
+  sharing = new SharingService(vault, 'https://share.example.com',undefined,testDevice())
 })
 afterEach(() => { vault.closeVault(); sharing.stop(); db.close(); vi.unstubAllGlobals(); rmSync(root, { recursive: true, force: true }) })
 
@@ -86,7 +88,7 @@ describe('email protected original vaults', () => {
     await expect(vault.unlockVerifiedVault('')).rejects.toMatchObject({ code: 'EMAIL_REQUIRED' })
     await signIn()
     offline = true
-    await expect(vault.unlockVerifiedVault('')).rejects.toMatchObject({ code: 'EMAIL_REQUIRED' })
+    await expect(vault.unlockVerifiedVault('')).rejects.toMatchObject({ code: 'VERIFICATION_UNAVAILABLE', message: expect.stringContaining('try again') })
     expect(vault.getStatus().session?.isLocked).toBe(true)
     offline = false
     await vault.unlockVerifiedVault('')
@@ -112,7 +114,8 @@ describe('email protected original vaults', () => {
     await vault.openVerifiedVault({ filePath: copy.path })
     expect(vault.listEntries('documents')[0].title).toBe('Private document')
     offline = true
-    await expect(vault.restoreBackup({ backupPath: backup.backupPath, destinationPath: join(root, 'offline.everkeep') })).rejects.toMatchObject({ code: 'EMAIL_REQUIRED' })
+    await expect(vault.verifyBackup({ backupPath: backup.backupPath })).rejects.toMatchObject({ code: 'VERIFICATION_UNAVAILABLE' })
+    await expect(vault.restoreBackup({ backupPath: backup.backupPath, destinationPath: join(root, 'offline.everkeep') })).rejects.toMatchObject({ code: 'VERIFICATION_UNAVAILABLE' })
     expect(readdirSync(root)).not.toContain('offline.everkeep')
     offline = false
     const restored = await vault.restoreBackup({ backupPath: backup.backupPath, destinationPath: join(root, 'restored.everkeep') })

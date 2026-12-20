@@ -1,7 +1,43 @@
 {
-  "redirects": [{ "source": "/share", "destination": "/share/", "permanent": true }],
+  "redirects": [
+    {
+      "source": "/:path(.*)",
+      "has": [{ "type": "host", "value": "everkeep-sepia.vercel.app" }],
+      "destination": "https://www.useeverkeep.com/:path",
+      "permanent": false
+    },
+    { "source": "/app", "destination": "/app/", "permanent": true },
+    {
+      "source": "/share",
+      "destination": "/share/",
+      "permanent": true
+    }
+  ],
   "rewrites": [
-    { "source": "/share/", "destination": "/share/index.html" },
-    { "source": "/buy/success", "destination": "/index.html" }
+    { "source": "/app/", "destination": "/app/index.html" },
+    {
+      "source": "/share/",
+      "destination": "/share/index.html"
+    },
+    {
+      "source": "/buy/success",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/vs/trustworthy",
+      "destination": "/vs/trustworthy/index.html"
+    },
+    {
+      "source": "/vs/local-legacy-vault",
+      "destination": "/vs/local-legacy-vault/index.html"
+    },
+    {
+      "source": "/vs/nokbox",
+      "destination": "/vs/nokbox/index.html"
+    },
+    {
+      "source": "/refunds",
+      "destination": "/refunds/index.html"
+    }
   ]
 }

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="310" height="190" viewBox="0 0 310 190" fill="none">
+  <defs>
+    <linearGradient id="folder" x1="83" y1="76" x2="126" y2="191" gradientUnits="userSpaceOnUse"><stop stop-color="#547361"/><stop offset="1" stop-color="#345544"/></linearGradient>
+    <linearGradient id="leaf"><stop stop-color="#859370"/><stop offset="1" stop-color="#4a664c"/></linearGradient>
+    <path id="b" d="M0 0Q-22-3-29-33Q-7-27 0 0" fill="url(#leaf)"/>
+  </defs>
+  <ellipse cx="149" cy="174" rx="137" ry="6" fill="#d6d5bc" opacity=".65"/>
+  <g transform="rotate(-2 120 120)">
+    <path d="M34 162 24 54Q23 45 33 45h51q6 0 12 9l6 7h123q9 0 10 9l9 91z" fill="#b58a53" stroke="#956b3a"/>
+    <path d="M24 55h62l13 12h134" stroke="#ecd4a8"/>
+    <g transform="rotate(-11 110 91)"><rect x="61" y="27" width="128" height="117" rx="4" fill="#eee4d0" stroke="#baad94"/>
+      <path d="M72 36h107v95H72z" stroke="#c2ae87" stroke-width="1.2"/></g>
+    <g transform="rotate(7 151 93)"><rect x="102" y="17" width="105" height="116" rx="4" fill="#fffef7" stroke="#c2b597"/>
+      <path d="M119 37h34m-34 12h69m-69 7h56m-56 7h64m-64 7h31" stroke="#d6cfbe" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M166 28V17q0-7 5-7t5 7v16q0 4-3 4t-3-4V21" stroke="#bd8f46" stroke-width="1.6"/></g>
+    <g stroke="#5e7150" stroke-width="1.6" stroke-linecap="round"><path d="M187 141Q257 85 274 28M230 98Q238 76 229 43m19 36 38-20M216 115q27-11 55-10"/></g>
+    <use href="#b" transform="translate(267 47) rotate(63) scale(1.2)"/><use href="#b" transform="translate(260 62) rotate(23)"/>
+    <use href="#b" transform="translate(235 73) rotate(14)"/><use href="#b" transform="translate(255 76) rotate(108) scale(1.18)"/>
+    <use href="#b" transform="translate(231 93) rotate(-10) scale(.8)"/><use href="#b" transform="translate(238 107) rotate(110) scale(1.3)"/>
+    <use href="#b" transform="translate(266 105) rotate(133) scale(.85)"/>
+    <path d="M35 163 48 87q1-8 10-8h181q9 0 7 9l-15 74q-2 9-11 9H43q-10 0-8-8Z" fill="url(#folder)" stroke="#29483a" stroke-width="1.2"/>
+    <path d="M53 87h186l-15 76H41Z" stroke="#9eae95" opacity=".57" stroke-dasharray="2 3"/>
+    <path d="M119 125q15-17 33 0-17 17-33 0Z" stroke="#dfc393"/><circle cx="135.5" cy="125" r="3.5" fill="#dfc393"/>
+    <path d="M102 125h12m43 0h12" stroke="#dfc393"/>
+  </g>
+</svg>

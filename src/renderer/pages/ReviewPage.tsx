@@ -53,7 +53,7 @@ export function ReviewPage() {
       <div className="mb-6 rounded-xl border border-warm-200 p-5">
         <h2 className="font-display text-2xl">Check what needs attention</h2>
         <p className="my-3 text-sm text-warm-500">Check records needing review and unfinished topics. You can still prepare a packet before everything is complete.</p>
-        <Button onClick={() => navigate('/export')}>Continue to share your vault <ArrowRight className="h-4 w-4" /></Button>
+        <Button onClick={() => navigate('/export')}>Prepare an offline packet <ArrowRight className="h-4 w-4" /></Button>
       </div>
       <h2 className="mb-4 mt-8 font-display text-2xl">Records to check</h2>
       <div className="mb-6 rounded-xl border border-warm-200 bg-ivory-50/80 px-5 py-4 text-sm text-warm-500">

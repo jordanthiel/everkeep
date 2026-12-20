@@ -42,7 +42,7 @@ function PacketEditor({ vaultId, persisted, catalog, people, plan }: { vaultId: 
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [replacement, setReplacement] = useState<PacketPreset | 'new' | null>(null)
-  const [preview, setPreview] = useState<{ html: string; token: string; signature: string } | null>(null)
+  const [preview, setPreview] = useState<{ html: string; token: string; signature: string; fingerprint: string } | null>(null)
   const [helperId, setHelperId] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
   const progress = useRef<HTMLOListElement>(null)
@@ -58,7 +58,18 @@ function PacketEditor({ vaultId, persisted, catalog, people, plan }: { vaultId: 
   const upToDate = preview?.signature === signature
   const count = Object.values(draft.selection).reduce((total, ids) => total + ids.length, 0)
   const latest = draft.latestExport
-  const latestMatches = latest?.signature === signature
+  const current = useQuery({
+    queryKey: ['packet-fingerprint', vaultId, signature, latest?.savedAt],
+    queryFn: () => unwrap(getEverkeepApi().vault.reportFingerprint(options)),
+    enabled: Boolean(latest && draft.step === 3 && canPreview && license.isSuccess),
+    refetchOnWindowFocus: true, retry: false, gcTime: 0
+  })
+  const latestMatches = canPreview && latest?.signature === signature && current.isSuccess &&
+    !current.isFetching && latest.fingerprint === current.data
+  const feedback = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!busy && (latest || error)) feedback.current?.scrollIntoView({ block: 'nearest' })
+  }, [latest, error, busy])
 
   useEffect(() => {
     update(previous => {
@@ -134,8 +145,8 @@ function PacketEditor({ vaultId, persisted, catalog, people, plan }: { vaultId: 
             <p className="text-xs text-warm-500">These helpers’ phone numbers and email addresses will be included, even if their full contact records are not selected.</p>
           </div>
           {introduction('documentsLocation', 'Original documents', 'Where are they, and how can this person find them?')}
-          <label className="flex gap-2 text-sm"><input type="checkbox" checked={draft.includeAccessPlan} onChange={event => change({ includeAccessPlan: event.target.checked })} />Include instructions for accessing the full vault</label>
-          {draft.includeAccessPlan && <div className="space-y-4 border-l-2 border-warm-200 pl-4">{introduction('vaultLocation', 'Where to find the vault')}{introduction('backupLocation', 'Where to find a separate backup')}{introduction('passwordInstructions', 'How an authorized person can obtain access', 'Describe a separate password handoff. The exported packet is not encrypted.')}</div>}
+          <label className="flex gap-2 text-sm"><input type="checkbox" checked={draft.includeAccessPlan} onChange={event => change({ includeAccessPlan: event.target.checked })} />Include vault locations and access instructions</label>
+          {draft.includeAccessPlan && <div className="space-y-4 border-l-2 border-warm-200 pl-4">{introduction('vaultLocation', 'Where to find the vault')}{introduction('backupLocation', 'Where the owner keeps a backup')}{introduction('passwordInstructions', 'How an authorized person can obtain access', 'Explain how to find the recipient file and verify the invited email online. Never put a password in this unencrypted packet.')}</div>}
         </>}
       </section>}
       {draft.step === 3 && <section className={panel}>
@@ -144,13 +155,30 @@ function PacketEditor({ vaultId, persisted, catalog, people, plan }: { vaultId: 
         {!recipientValid && <p role="alert" className="text-sm text-red-800">Choose an available recipient or General copy in step 1.</p>}
         {draft.includeStartHere && missingHelpers.length > 0 && <p role="alert" className="text-sm text-red-800">Remove or replace unavailable helpers in the Introduction.</p>}
         {!hasContent && <p role="status" className="text-sm text-warm-500">Add a record or some introduction text before previewing.</p>}
-        <div className="flex flex-wrap gap-3"><Button disabled={!canPreview || !license.isSuccess} onClick={() => void run(async () => { const result = await unwrap(getEverkeepApi().vault.previewReport(options)); setPreview({ ...result, signature }) })}>Preview packet</Button><Button variant="secondary" disabled={!upToDate || !canPreview} onClick={() => void run(async () => { if (!preview) return; const path = await unwrap(getEverkeepApi().vault.pickExportPath(`Packet-${draft.preset}`)); if (!path) return; const result = await unwrap(getEverkeepApi().vault.exportReport({ ...options, destinationPath: path, previewToken: preview.token })); change({ latestExport: { path: result.path, savedAt: new Date().toISOString(), recipient, signature, deliveredAt: '' } }); await flush() })}>Save this preview</Button></div>
+        <div className="flex flex-wrap gap-3"><Button disabled={!canPreview || !license.isSuccess} onClick={() => void run(async () => { const result = await unwrap(getEverkeepApi().vault.previewReport(options)); setPreview({ ...result, signature }) })}>Preview packet</Button><Button variant="secondary" disabled={!upToDate || !canPreview} onClick={() => void run(async () => { if (!preview) return; const path = await unwrap(getEverkeepApi().vault.pickExportPath(`Packet-${draft.preset}`)); if (!path) return; const result = await unwrap(getEverkeepApi().vault.exportReport({ ...options, destinationPath: path, previewToken: preview.token })); change({ latestExport: { path: result.path, savedAt: new Date().toISOString(), recipient, signature, fingerprint: preview.fingerprint, deliveredAt: '' } }); await flush() })}>Save this preview</Button></div>
         {preview && !upToDate && <p role="status" className="text-sm text-warm-500">The packet changed. Preview it again before saving.</p>}
+        <div ref={feedback} className="scroll-mb-28 scroll-mt-24">
+          {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+          {latest && <div role="status" className="space-y-2 border-t border-warm-200 pt-3">
+            <h3 className="font-medium">{latest.deliveredAt ? `You confirmed giving the packet to ${latest.recipient}` : 'Packet saved—it has not been sent'}</h3>
+            <p className="break-all text-sm">{new Date(latest.savedAt).toLocaleString()} · {latest.path}</p>
+            {current.isFetching ? <p>Checking the saved copy…</p> : !latestMatches ?
+              <p className="text-sm text-red-800">{current.error?.message ?? 'This saved copy may be outdated. Preview and save a new packet before confirming delivery.'}</p> :
+              !latest.deliveredAt && <>
+                <p className="text-sm text-warm-500">Give the saved HTML file to your recipient. Open it in a browser to print or save as PDF.</p>
+                <Button variant="secondary" onClick={() => void run(async () => {
+                  const checked = await current.refetch({ throwOnError: true })
+                  if (checked.data !== latest.fingerprint) return
+                  change({ latestExport: { ...latest, deliveredAt: new Date().toISOString() } })
+                  await flush()
+                })}>I gave this packet to {latest.recipient === 'General copy' ? 'someone' : latest.recipient}</Button>
+              </>}
+          </div>}
+        </div>
         {preview && upToDate && <iframe title="Exact packet preview" sandbox="" referrerPolicy="no-referrer" srcDoc={preview.html} className="h-[550px] w-full rounded-md border border-warm-300 bg-white" />}
-        {latest && <div role="status" className="space-y-3 border-t border-warm-200 pt-4"><h3 className="font-medium">{latest.deliveredAt ? `You confirmed giving the packet to ${latest.recipient}` : 'Packet saved—it has not been sent'}</h3><p className="break-all text-sm">{latest.path}</p><p className="text-sm text-warm-500">Open this HTML file in a browser to print it or save as PDF, then give the copy to your recipient. Review it together if possible.</p>{!latestMatches && <p className="text-sm text-warm-500">Your draft has changed since this export. Save a new preview to include those changes.</p>}{latestMatches && !latest.deliveredAt && <Button variant="secondary" onClick={() => void run(async () => { change({ latestExport: { ...latest, deliveredAt: new Date().toISOString() } }); await flush() })}>I gave this packet to {latest.recipient === 'General copy' ? 'someone' : latest.recipient}</Button>}</div>}
       </section>}
     </fieldset>
-    {error && <p role="alert" className="mt-4 text-sm text-red-800">{error}</p>}
+    {draft.step !== 3 && error && <p role="alert" className="mt-4 text-sm text-red-800">{error}</p>}
     <div className="sticky bottom-0 z-10 mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-warm-200 bg-ivory-50 py-4">
       <Button variant="secondary" disabled={busy || draft.step === 0} onClick={() => change({ step: draft.step - 1 })}>Back</Button>
       {draft.step < 3 ? <Button disabled={busy || (draft.step === 0 && !recipientValid)} onClick={() => change({ step: draft.step + 1 })}>Continue to {steps[draft.step + 1].toLowerCase()}</Button> : <Link to="/finish" className="text-sm text-forest-700 underline">Back to Review & Share</Link>}

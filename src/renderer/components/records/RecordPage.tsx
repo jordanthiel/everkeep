@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Plus } from 'lucide-react'
 import { SectionPage } from '../layout/SectionPage'
 import { Button } from '../ui/Button'
@@ -26,6 +27,15 @@ interface RecordPageProps {
 }
 
 export function RecordPage({ title, description, badge, collection, noun, empty, count, loading, failed, retry, editor, onAdd, onCancel, saving, form, saveAction, children }: RecordPageProps) {
+  const [params, setParams] = useSearchParams()
+  const started = useRef(false)
+  useEffect(() => {
+    if (params.get('add') !== '1') { started.current = false; return }
+    if (started.current || loading || failed) return
+    started.current = true
+    setParams({}, { replace: true })
+    if (!count && !editor.isOpen) onAdd()
+  }, [params, setParams, loading, failed, count, editor.isOpen, onAdd])
   const root = useRef<HTMLDivElement>(null)
   const wasOpen = useRef(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)

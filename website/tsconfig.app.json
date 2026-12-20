@@ -4,7 +4,9 @@
     "target": "es2023",
     "lib": ["ES2023", "DOM"],
     "module": "esnext",
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"],
+    "strictNullChecks": true,
+    "paths": { "@renderer/*": ["../src/renderer/*"], "@shared/*": ["../src/shared/*"] },
     "allowArbitraryExtensions": true,
     "skipLibCheck": true,
 
@@ -22,5 +24,5 @@
     "erasableSyntaxOnly": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src", "../src/preload/index.d.ts"]
 }

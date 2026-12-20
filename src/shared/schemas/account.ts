@@ -25,7 +25,7 @@ export const BeneficiaryDesignationTypeSchema = z.enum(['primary', 'contingent']
 const BeneficiaryInputSchema = z.object({
   personId: z.string().uuid(),
   designationType: BeneficiaryDesignationTypeSchema,
-  percentage: z.number().min(0).max(100),
+  percentage: z.number().positive().max(100),
   perStirpes: z.boolean().optional(),
   notes: z.string().max(2000).nullable().optional()
 })

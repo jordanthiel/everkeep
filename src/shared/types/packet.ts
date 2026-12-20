@@ -25,5 +25,5 @@ export interface PacketDraft {
   includePrivateLetters: boolean
   includeSensitive: boolean
   introduction: PacketIntroduction
-  latestExport: { path: string; savedAt: string; recipient: string; signature: string; deliveredAt: string } | null
+  latestExport: { path: string; savedAt: string; recipient: string; signature: string; fingerprint?: string; deliveredAt: string } | null
 }

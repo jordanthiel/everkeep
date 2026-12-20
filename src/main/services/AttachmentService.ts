@@ -54,7 +54,7 @@ export class AttachmentService {
     return new AttachmentRepository(this.db).listForEntry(entryId)
   }
 
-  attachFromPath(entryId: string, sourcePath: string): Attachment {
+  static validateFile(sourcePath: string) {
     if (!existsSync(sourcePath)) {
       throw new AttachmentServiceError('Selected file was not found.', 'FILE_NOT_FOUND')
     }
@@ -70,6 +70,11 @@ export class AttachmentService {
       )
     }
 
+    return stats
+  }
+
+  attachFromPath(entryId: string, sourcePath: string): Attachment {
+    const stats = AttachmentService.validateFile(sourcePath)
     const entry = this.db
       .prepare('SELECT id FROM vault_entries WHERE id = ? AND archived_at IS NULL')
       .get(entryId) as { id: string } | undefined

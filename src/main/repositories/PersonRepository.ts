@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from 'uuid'
 import type { VaultDatabase } from '../database/connection'
-import { withTransaction } from '../database/connection'
+import { withTransaction } from '../database/transaction'
 import type {
   CreatePersonInput,
   Person,
@@ -156,6 +156,15 @@ export class PersonRepository {
       this.insertAudit('people', id, 'archived', now)
     })
     return true
+  }
+
+  restore(id: string): boolean {
+    return withTransaction(this.db, () => {
+      const now = new Date().toISOString()
+      const result = this.db.prepare('UPDATE people SET archived_at = NULL, updated_at = ? WHERE id = ? AND archived_at IS NOT NULL').run(now, id)
+      if (result.changes) this.insertAudit('people', id, 'restored', now)
+      return result.changes > 0
+    })
   }
 
   markReviewed(id: string): Person {

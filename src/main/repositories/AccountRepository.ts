@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from 'uuid'
 import type { VaultDatabase } from '../database/connection'
-import { withTransaction } from '../database/connection'
+import { withTransaction } from '../database/transaction'
 import type {
   Account,
   AccountType,

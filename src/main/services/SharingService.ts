@@ -1,3 +1,4 @@
+import { setAnalyticsUser } from './AnalyticsService'
 import type { LicenseService } from './LicenseService'
 import { z } from 'zod'
 import type { CreateVaultInput, OwnerProtection } from '../../shared/types/vault'
@@ -5,7 +6,9 @@ import { VaultServiceError } from './VaultService'
 import { ensureVaultExtension } from '../files/paths'
 import { createAccessFile } from '../../shared/accessFile'
 import type { FileAccess } from '../../shared/sharing'
-import { SharingTransport } from '../../shared/sharingTransport'
+import { VaultTransport } from '../../shared/e2ee/transport'
+import { desktopDevice } from './vaultDevice'
+import type { Device } from '../../shared/e2ee/identity'
 import { app, safeStorage, BrowserWindow } from 'electron'
 import { existsSync, readFileSync, writeFileSync, rmSync } from 'fs'
 import { join } from 'path'
@@ -17,7 +20,7 @@ import { mergeSnapshots, recordContent, type SharedSnapshot, type SharedVaultVie
 export interface SyncConflicts { revision: number; fingerprint: string; items: Array<{ id: string; local: string; shared: string }> }
 const fingerprint = (value: SharedSnapshot) => createHash('sha256').update(JSON.stringify({ name: value.name, records: value.records.map(recordContent) })).digest('hex')
 export class SharingService {
-  private transport: SharingTransport
+  private transport: VaultTransport
   private get account(): SharingAccount | null { return this.transport.session?.account ?? null }
   private error: string | null = null
   private state: NonNullable<SharingStatus['local']>['state'] = 'local'
@@ -31,7 +34,7 @@ export class SharingService {
   private readonly authFile: string
   private portalUrl = ''
   readonly url: string
-  constructor(private readonly vault: VaultService, url = process.env.EVERKEEP_SHARING_URL || process.env.EVERKEEP_SHARING_BUILD_URL || '', private readonly license?: LicenseService) {
+  constructor(private readonly vault: VaultService, url = process.env.EVERKEEP_SHARING_URL || process.env.EVERKEEP_SHARING_BUILD_URL || '', private readonly license?: LicenseService, device: Device = desktopDevice) {
     this.url = url.replace(/\/$/, '')
     if (this.url) { const parsed = new URL(this.url); if (parsed.protocol !== 'https:' && !(['localhost', '127.0.0.1'].includes(parsed.hostname) && parsed.protocol === 'http:')) throw new Error('Sharing requires HTTPS.') }
     this.authFile = join(app.getPath('userData'), 'sharing-session.bin')
@@ -39,16 +42,17 @@ export class SharingService {
     if (existsSync(this.authFile) && safeStorage.isEncryptionAvailable()) {
       try { const stored = JSON.parse(safeStorage.decryptString(readFileSync(this.authFile))); if (stored.url === this.url) saved = stored } catch { /* Ask for a fresh sign-in when the OS keychain changes. */ }
     }
-    this.transport = new SharingTransport(this.url, session => {
+    this.transport = new VaultTransport(this.url, session => {
       if (!session || session.account.id !== this.accountId) {
         this.generation++
         this.lockOwnerVault()
       }
       this.license?.setAccount(session?.account ?? null)
       this.accountId = session?.account.id ?? null
+      setAnalyticsUser(this.accountId)
       if (session && safeStorage.isEncryptionAvailable()) writeFileSync(this.authFile, safeStorage.encryptString(JSON.stringify({ url: this.url, ...session })), { mode: 0o600 })
       else rmSync(this.authFile, { force: true })
-    }, saved)
+    }, saved,device)
     this.license?.connectAccount(
       async () => z.object({ email: z.string().email(), product: z.enum(['free', 'lifetime']), orderId: z.string().nullable(), issuedAt: z.string().nullable() }).parse(await this.request('/billing/entitlement')),
       async () => z.object({ url: z.string().url() }).parse(await this.request('/billing/checkout')).url
@@ -56,7 +60,8 @@ export class SharingService {
     this.license?.setAccount(this.account)
     void this.license?.refreshAccount()
     this.accountId = this.account?.id ?? null
-    vault.setOwnerSecretResolver(owner => this.ownerSecret(owner))
+    setAnalyticsUser(this.accountId)
+    vault.setOwnerSecretResolver(owner => this.ownerSecret(owner), () => this.generation)
   }
   private lockOwnerVault() {
     const current = this.vault.getStatus().session
@@ -75,7 +80,12 @@ export class SharingService {
       if (generation !== this.generation || result.owner.id !== owner.ownerId || result.vaultId !== owner.vaultId) throw new Error('Your account changed. Verify your email again.')
       return result.secret
     } catch (error) {
-      throw new VaultServiceError(error instanceof Error ? error.message : 'Connect to the internet and verify your email.', 'EMAIL_REQUIRED')
+      const detail = error instanceof Error ? error.message : ''
+      if (generation !== this.generation || /\[(401|403)\]|account changed/i.test(detail)) {
+        throw new VaultServiceError(`Sign in again as ${owner.email} to open this vault.`, 'EMAIL_REQUIRED')
+      }
+      if (/recovery|encryption|trusted device/i.test(detail)) throw new VaultServiceError(detail, 'VERIFICATION_UNAVAILABLE')
+      throw new VaultServiceError('Everkeep could not reach the verification service. Your file is still on this computer. Check your internet connection and try again. If you are online, try again later.', 'VERIFICATION_UNAVAILABLE')
     }
   }
 
@@ -93,7 +103,9 @@ export class SharingService {
   }
 
   start() { if (this.timer) return; this.timer = setInterval(() => { void this.license?.refreshAccount(); if (this.account && !this.editing && this.vault.getStatus().session && !this.vault.getStatus().session?.isLocked && this.vault.getSharingLink() && this.vault.getSharingLink()?.storage !== 'file') void this.sync().catch(() => {}) }, 15000); this.timer.unref() }
-  stop() { this.license?.setAccount(null); if (this.timer) clearInterval(this.timer); this.generation++; this.transport.session = null; this.conflict = null }
+  recoveryKey() { return this.transport.keyring.show() }
+  upgradeEncryption(id: string) { return this.transport.upgrade(id) }
+  stop() { this.transport.keyring.lock(); this.license?.setAccount(null); if (this.timer) clearInterval(this.timer); this.generation++; this.transport.session = null; this.conflict = null }
   setEditing(value: boolean) { this.editing = value }
   getConflicts() { return this.conflict }
   async loadConfiguration() {
@@ -118,7 +130,11 @@ export class SharingService {
     await this.license?.refreshAccount(true)
     return account
   }
-  async logout() { this.license?.setAccount(null); this.generation++; this.conflict = null; this.lockOwnerVault(); await this.transport.logout() }
+  async logout() {
+    this.conflict = null
+    // The transport clears its session and locks the vault synchronously via onSession.
+    await this.transport.logout()
+  }
   async registerFile() {
     await this.loadConfiguration()
     this.status()

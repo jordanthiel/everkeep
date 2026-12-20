@@ -9,6 +9,19 @@ export const AccessFileSchema = z.object({
   if (new Set(file.records.map(record => record.id)).size !== file.records.length) context.addIssue({ code: 'custom', message: 'Duplicate encrypted records.' })
 })
 export type AccessFile = z.infer<typeof AccessFileSchema>
+export function parseRecipientFile(raw: string): AccessFile {
+  const instructions = 'Open the original in the Everkeep desktop app. For shared access, ask the owner to choose “Save a file for recipients” in Review & share.'
+  if (raw.startsWith('SQLite format 3')) throw new Error('This is a local vault. ' + instructions)
+  let value: unknown
+  try { value = JSON.parse(raw) } catch { throw new Error('This file is unreadable. Ask the owner for a new recipient file.') }
+  const format = (value as { format?: string } | null)?.format
+  if (format === 'everkeep-owner-encrypted') throw new Error('This is an owner-only vault. Only the owner can verify their email online. ' + instructions)
+  if (format === 'everkeep-encrypted') throw new Error('This is an older password-protected vault. ' + instructions)
+  const file = AccessFileSchema.safeParse(value)
+  if (!file.success) throw new Error('This is not a valid recipient file. Ask the owner for a new copy.')
+  return file.data
+}
+
 export const MAX_ACCESS_FILE_BYTES = 200 * 1024 * 1024
 export const toBase64 = (bytes: Uint8Array): string => { let text = ''; for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(text) }
 export const fromBase64 = (text: string) => Uint8Array.from(atob(text), c => c.charCodeAt(0))

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { FileUp, FolderOpen, Trash2, ExternalLink } from 'lucide-react'
 import { isFreemiumLimitError, PaywallSheet } from '@renderer/components/license/PaywallSheet'
 import { Button } from '@renderer/components/ui/Button'
@@ -14,8 +14,10 @@ function formatBytes(size: number | null): string {
 }
 
 export function EntryAttachments({ entryId }: { entryId: string }) {
+  const web = document.documentElement.dataset.platform === 'web'
   const queryClient = useQueryClient()
   const setSaveStatus = useVaultStore((s) => s.setSaveStatus)
+  const uploadButton = useRef<HTMLButtonElement>(null)
   const [paywallOpen, setPaywallOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -53,11 +55,12 @@ export function EntryAttachments({ entryId }: { entryId: string }) {
     <div className="mt-4 rounded-lg border border-warm-200 bg-white/70 px-3 py-3">
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-warm-400">
-          Attached files
+          Attached files · {web ? 10 : 50} MB per file
         </p>
         <Button
           size="sm"
           variant="secondary"
+          ref={uploadButton}
           disabled={attachMutation.isPending}
           onClick={() => attachMutation.mutate()}
         >
@@ -87,19 +90,19 @@ export function EntryAttachments({ entryId }: { entryId: string }) {
                 <Button
                   size="sm"
                   variant="ghost"
-                  title="Open"
-                  onClick={() => void unwrap(getEverkeepApi().attachments.open(attachment.id))}
+                  title={web ? 'Download' : 'Open'}
+                  onClick={() => void unwrap(getEverkeepApi().attachments.open(attachment.id)).catch(err => setError(err.message))}
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                 </Button>
-                <Button
+                {!web && <Button
                   size="sm"
                   variant="ghost"
                   title="Show in folder"
                   onClick={() => void unwrap(getEverkeepApi().attachments.reveal(attachment.id))}
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
-                </Button>
+                </Button>}
                 <Button
                   size="sm"
                   variant="ghost"
@@ -118,7 +121,7 @@ export function EntryAttachments({ entryId }: { entryId: string }) {
         </ul>
       )}
       {error && <p className="mt-2 text-sm text-red-800">{error}</p>}
-      <PaywallSheet open={paywallOpen} onClose={() => setPaywallOpen(false)} />
+      <PaywallSheet returnFocus={uploadButton} open={paywallOpen} onClose={() => { setPaywallOpen(false); setSaveStatus('idle') }} />
     </div>
   )
 }

@@ -29,6 +29,37 @@ try {
   assert.equal((await call('/config')).portalUrl, 'http://localhost:5173/share')
   const preflight = await fetch(api + '/auth/request', { method: 'OPTIONS', headers: { Origin: 'http://localhost:5173', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' } }); assert.ok([200, 204].includes(preflight.status)); assert.ok(['*', 'http://localhost:5173'].includes(preflight.headers.get('Access-Control-Allow-Origin')))
   const owner = await signIn(), recipient = await signIn()
+  // Start in a browser with no pre-existing desktop vault or local file.
+  const web = await call('/web-vaults', owner.token, 'POST', { requestId: randomUUID(), name: 'Browser fixture' })
+  vaultIds.push(web.id)
+  const webPath = '/vaults/' + web.id
+  const [mapping] = await sql`SELECT k.secret_id, octet_length(decode(s.decrypted_secret,'base64')) AS bytes
+    FROM everkeep_private.vault_keys k JOIN vault.decrypted_secrets s ON s.id=k.secret_id WHERE k.vault_id=${web.id}`
+  assert.equal(mapping.bytes, 32)
+  for (const role of ['anon', 'authenticated']) {
+    await assert.rejects(sql.begin(async tx => {
+      await tx.unsafe(`SET LOCAL ROLE ${role}`)
+      await tx`SELECT vault_id FROM everkeep_private.vault_keys LIMIT 1`
+    }), { code: '42501' })
+  }
+  const body = new FormData()
+  body.set('input', JSON.stringify({ baseRevision: 1, change: { action: 'save', section: 'Documents', values: { _title: 'Insurance record' }, removeFiles: [] } }))
+  body.set('file', new Blob(['Protected document']), 'document.pdf')
+  const saved = await fetch(api + webPath + '/web', { method: 'PUT', headers: { Authorization: 'Bearer ' + owner.token, Origin: 'http://localhost:5173' }, body })
+  assert.equal(saved.status, 200, await saved.text())
+  const fresh = await call(webPath, owner.token)
+  assert.equal(fresh.origin, 'web')
+  assert.equal(fresh.records.length, 1)
+  const item = fresh.records[0]
+  const fileUrl = api + webPath + '/records/' + item.id + '/attachments/' + item.attachments[0].id
+  assert.equal(await (await fetch(fileUrl, { headers: { Authorization: 'Bearer ' + owner.token } })).text(), 'Protected document')
+  assert.equal((await fetch(fileUrl, { headers: { Authorization: 'Bearer ' + recipient.token } })).status, 403)
+  await call(webPath + '/delete-web-vault', owner.token, 'POST', { baseRevision: fresh.revision, name: fresh.name })
+  assert.equal((await call('/vaults', owner.token)).some(vault => vault.id === web.id), false)
+  assert.equal((await sql`SELECT 1 FROM everkeep_private.vault_keys WHERE vault_id=${web.id}`).length, 0)
+  assert.equal((await sql`SELECT 1 FROM vault.secrets WHERE id=${mapping.secret_id}`).length, 0)
+  assert.equal((await sql`SELECT name FROM storage.objects WHERE bucket_id='everkeep-shared-files' AND (name LIKE ${'attachments/' + web.id + '/%'} OR name LIKE ${'vaults/' + web.id + '/%'})`).length, 0)
+  console.log('Web-first creation, browser upload, private retrieval and vault deletion passed.')
   const bytes = Buffer.from('Private Supabase attachment'), fileId = randomUUID(), recordId = randomUUID(), hiddenId = randomUUID()
   const published = await call('/vaults', owner.token, 'POST', { sourceId: randomUUID(), snapshot: { name: 'Local Supabase test', records: [{ id: recordId, kind: 'entries', section: 'Notes', title: 'Shared directions', version: 1, fields: { notes: { label: 'Notes', value: 'Local Auth and Storage work', editable: true } }, attachments: [{ id: fileId, name: 'directions.txt', size: bytes.length, checksum: createHash('sha256').update(bytes).digest('hex') }] }, { id: hiddenId, kind: 'entries', section: 'Letters', title: 'Private letter', version: 1, fields: {}, attachments: [] }] } }); vaultIds.push(published.id)
   const path = `/vaults/${published.id}`, filePath = `${path}/records/${recordId}/attachments/${fileId}`
@@ -45,7 +76,9 @@ try {
   const object = (await sql`SELECT name FROM storage.objects WHERE bucket_id='everkeep-shared-files' AND name LIKE ${`attachments/${published.id}/%`}`)[0]
   assert.ok(object)
   const direct = await fetch(`${base}/storage/v1/object/everkeep-shared-files/${object.name}`, { headers: { apikey: settings.ANON_KEY, Authorization: `Bearer ${renewed.token}` } }); assert.ok(!direct.ok, 'Recipient cannot bypass API permissions through direct Storage access')
-  const encrypted = await fetch(`${base}/storage/v1/object/everkeep-shared-files/${object.name}`, { headers: { apikey: settings.SERVICE_ROLE_KEY, Authorization: `Bearer ${settings.SERVICE_ROLE_KEY}` } }); assert.equal(encrypted.status, 200); assert.ok(!Buffer.from(await encrypted.arrayBuffer()).includes(bytes))
+  const encrypted = await fetch(`${base}/storage/v1/object/everkeep-shared-files/${object.name}`, { headers: { apikey: settings.SERVICE_ROLE_KEY, Authorization: `Bearer ${settings.SERVICE_ROLE_KEY}` } }); assert.equal(encrypted.status, 200); const ciphertext = Buffer.from(await encrypted.arrayBuffer())
+  assert.ok(!ciphertext.includes(bytes))
+  assert.equal(ciphertext.subarray(0, 12).toString(), 'Everkeep:v2:')
   console.log('Local Supabase: real email OTP, Edge Function runtime, Postgres, private Storage upload/download, CORS, collaboration, refresh-token renewal and revocation passed. No Resend emails sent.')
 } finally {
   for (const id of vaultIds) { await sql`DELETE FROM audit WHERE vault_id=${id}`; await sql`DELETE FROM memberships WHERE vault_id=${id}`; await sql`DELETE FROM invitations WHERE vault_id=${id}`; await sql`DELETE FROM vaults WHERE id=${id}` }

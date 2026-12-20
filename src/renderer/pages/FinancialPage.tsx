@@ -15,7 +15,6 @@ import { Button } from '@renderer/components/ui/Button'
 import { Input } from '@renderer/components/ui/Input'
 import { Label } from '@renderer/components/ui/Label'
 import { getEverkeepApi, unwrap } from '@renderer/lib/api'
-import { ensurePersonRoles } from '@renderer/lib/people'
 import { useVaultStore } from '@renderer/state/vaultStore'
 import type { Account, AccountType } from '@shared/types/account'
 
@@ -90,7 +89,6 @@ export function FinancialPage() {
       const beneficiaries = form.beneficiaries
       for (const beneficiary of beneficiaries) {
         if (!beneficiary.personId || !Number.isFinite(beneficiary.percentage) || beneficiary.percentage <= 0) throw new Error('Choose a contact and a percentage greater than zero for each beneficiary, or remove the unused row.')
-        await ensurePersonRoles(beneficiary.personId, ['beneficiary'], people)
       }
       const payload = {
         login: form.login,
@@ -124,6 +122,7 @@ export function FinancialPage() {
       const status = vaultId ? useJourneyStore.getState().vaults[vaultId]?.['financial'] : undefined
       if (vaultId && (!status || status === 'reviewed' || status === 'not-applicable')) useJourneyStore.getState().mark(vaultId, 'financial', 'in-progress')
       await queryClient.invalidateQueries({ queryKey: ['accounts'] })
+      await queryClient.invalidateQueries({ queryKey: ['people'] })
       await queryClient.invalidateQueries({ queryKey: ['entries'] })
       await queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       await queryClient.invalidateQueries({ queryKey: ['review'] })
@@ -248,8 +247,6 @@ export function FinancialPage() {
 
       <div className="space-y-3">
         {(accountsQuery.data ?? []).map((account) => {
-          const primary = account.beneficiaries.filter((b) => b.designationType === 'primary')
-          const primaryTotal = primary.reduce((sum, b) => sum + b.percentage, 0)
           return <article data-record-id={account.id} tabIndex={-1} key={account.id} className="rounded-xl border border-warm-200 bg-ivory-50/80 px-5 py-4 shadow-soft">
         <div className="flex items-start justify-between gap-4">
                 <div>
@@ -265,24 +262,18 @@ export function FinancialPage() {
                   </p>
                   {account.login?.id && <p className="mt-3 text-sm"><Link className="text-forest-700 underline" to={`/digital?edit=${account.login.id}`}>Digital login: {account.login.provider}</Link></p>}
                   <div className="mt-3 text-sm text-warm-500">
-                    <p className="font-medium text-charcoal-800">Beneficiaries</p>
-                    {primary.length === 0 ? (
-                      <p className="mt-1">None listed</p>
-                    ) : (
-                      <ul className="mt-1 space-y-1">
-                        {primary.map((b) => (
-                          <li key={b.id}>
-                            {b.personName ?? 'Person'} — {b.percentage}%
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {primary.length > 0 && Math.abs(primaryTotal - 100) > 0.01 && (
-                      <p className="mt-2 text-xs text-brass-500">
-                        Primary percentages total {primaryTotal}% (should be 100%). This is a
-                        checklist flag, not legal validation.
-                      </p>
-                    )}
+                    {(['primary', 'contingent'] as const).map(type => {
+                      const group = account.beneficiaries.filter(b => b.designationType === type)
+                      const total = group.reduce((sum, b) => sum + b.percentage, 0)
+                      const label = type === 'primary' ? 'Primary' : 'Contingent'
+                      return <div key={type} className="mt-3">
+                        <p className="font-medium text-charcoal-800">{label} beneficiaries</p>
+                        {group.length === 0 ? <p>None listed</p> : <ul className="mt-1 space-y-1">
+                          {group.map(b => <li key={b.id}>{b.personName ?? 'Contact unavailable'} — {b.percentage}%{b.perStirpes ? ' · per stirpes' : ''}</li>)}
+                        </ul>}
+                        {group.length > 0 && Math.abs(total - 100) > 0.01 && <p className="mt-2 text-xs text-brass-500">{label} percentages total {total}% (should be 100%). Confirm with the institution.</p>}
+                      </div>
+                    })}
                   </div>
                 </div>
                 <RecordActions

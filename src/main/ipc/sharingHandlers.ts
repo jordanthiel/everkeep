@@ -1,3 +1,5 @@
+import type { Device } from '../../shared/e2ee/identity'
+import { trackDesktop } from '../services/AnalyticsService'
 import type { LicenseService } from '../services/LicenseService'
 import { takeAccessFile } from '../files/AccessFileRequests'
 import { dialog, ipcMain, shell } from 'electron'
@@ -8,14 +10,16 @@ import { GrantSchema, InvitationSchema } from '../../shared/sharing'
 import { SharingService } from '../services/SharingService'
 import type { VaultService } from '../services/VaultService'
 
-export function registerSharingHandlers(vault: () => VaultService, license?: LicenseService) {
+export function registerSharingHandlers(vault: () => VaultService, license?: LicenseService, device?: Device) {
   let instance: SharingService | null = null
-  const service = () => { if (!instance) { instance = new SharingService(vault(), undefined, license); instance.start() } return instance }
+  const service = () => { if (!instance) { instance = new SharingService(vault(), undefined, license, device); instance.start() } return instance }
   const idSchema = z.string().uuid()
   const emailSchema = z.string().trim().email().max(200)
+  ipcMain.handle('sharing:recoveryKey', () => service().recoveryKey())
+  ipcMain.handle('sharing:upgradeEncryption', (_event,id) => service().upgradeEncryption(idSchema.parse(id)))
   ipcMain.handle('sharing:status', async () => { await service().loadConfiguration().catch(() => {}); return service().status() })
   ipcMain.handle('sharing:requestCode', (_event, email) => service().requestCode(emailSchema.parse(email)))
-  ipcMain.handle('sharing:verifyCode', (_event, value) => { const input = z.object({ challengeId: idSchema, email: emailSchema, code: z.string().regex(/^\d{6}$/) }).parse(value); return service().verifyCode(input.challengeId, input.email, input.code) })
+  ipcMain.handle('sharing:verifyCode', (_event, value) => { const input = z.object({ challengeId: idSchema, email: emailSchema, code: z.string().regex(/^\d{6}$/) }).parse(value); return service().verifyCode(input.challengeId, input.email, input.code).then(account => { trackDesktop('sign_in_completed'); return account }) })
   ipcMain.handle('sharing:logout', () => service().logout())
   ipcMain.handle('sharing:list', () => service().request('/vaults'))
   for (const [action, suffix, method] of [['get', '', 'GET'], ['members', '/members', 'GET'], ['accept', '/accept', 'POST']] as const) {

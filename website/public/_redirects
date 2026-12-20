@@ -1,2 +1,9 @@
+/vs/trustworthy /vs/trustworthy/index.html 200
+/vs/local-legacy-vault /vs/local-legacy-vault/index.html 200
+/vs/nokbox /vs/nokbox/index.html 200
+/refunds /refunds/index.html 200
+/app /app/ 301
+/app/ /app/index.html 200
+/share/ /share/index.html 200
 /buy/success  /index.html  200
 /*    /index.html   200

@@ -8,7 +8,7 @@ import { LIFETIME_PRICE_USD } from '@shared/constants'
 import type { LicenseStatus } from '@shared/types/license'
 import '../../../sharing/sharing.css'
 
-export function AccountPurchasePanel({ onActivated }: { onActivated?: (status: LicenseStatus) => void }) {
+export function AccountPurchasePanel({ onActivated, onKeepEditing, signedIn = false }: { signedIn?: boolean; onKeepEditing?: () => void; onActivated?: (status: LicenseStatus) => void }) {
   const [status, setStatus] = useState<LicenseStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -29,10 +29,11 @@ export function AccountPurchasePanel({ onActivated }: { onActivated?: (status: L
   const accountChanged = useCallback(() => { void refresh() }, [refresh])
   useEffect(() => {
     const focus = () => { void refresh() }
+    if (signedIn) focus()
     window.addEventListener('focus', focus)
     const timer = setInterval(focus, 15000)
     return () => { window.removeEventListener('focus', focus); clearInterval(timer) }
-  }, [refresh])
+  }, [refresh, signedIn])
   async function buy() {
     setBusy(true); setError('')
     try { await unwrap(getEverkeepApi().license.openCheckout()) }
@@ -40,10 +41,10 @@ export function AccountPurchasePanel({ onActivated }: { onActivated?: (status: L
     finally { setBusy(false) }
   }
   return <div>
-    <p className="mt-3 text-sm text-warm-500">Lifetime belongs to your email account. Sign in with the email used at checkout to restore your purchase on this computer. No license key is needed.</p>
+    {!signedIn && <><p className="mt-3 text-sm text-warm-500">Lifetime belongs to your email account. Sign in with the email used at checkout to restore your purchase on this computer. No license key is needed.</p>
     <div className="ek-sharing" style={{ padding: 0 }}>
-      <SharingAccount client={getEverkeepApi().sharing} onChange={accountChanged} billing />
-    </div>
+      <SharingAccount client={getEverkeepApi().sharing} onChange={accountChanged} onKeepEditing={onKeepEditing} billing />
+    </div></>}
     <p className="mt-3 text-sm" role="status">{status?.activated ? `Lifetime active for ${status.email}` : status?.email ? `Free plan · ${status.email}` : 'Sign in to check your purchase.'}</p>
     <div className="mt-4 flex flex-wrap gap-3">
       {!status?.activated && <Button disabled={busy || !status?.email || Boolean(error)} onClick={() => void buy()}><ShoppingCart className="h-4 w-4" />Buy Lifetime — ${status?.lifetimePriceUsd ?? LIFETIME_PRICE_USD}</Button>}

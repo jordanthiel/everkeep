@@ -1,4 +1,5 @@
 import postgres from 'postgres'
+import { managedVaultKey } from '../_shared/sharing/vaultCrypto.ts'
 import { createSharingHandler } from '../_shared/sharing/handler.ts'
 import { createPostgresDatabase, type TransactionalSql } from '../_shared/sharing/postgres.ts'
 import { createSupabaseAuth, createSupabaseBucket } from '../_shared/sharing/supabase.ts'
@@ -15,7 +16,7 @@ const handler = createSharingHandler({
   FILES: createSupabaseBucket(url, required('SUPABASE_SERVICE_ROLE_KEY')),
   AUTH: createSupabaseAuth(url, required('SUPABASE_ANON_KEY'), fetch, required('SUPABASE_SERVICE_ROLE_KEY')),
   PUBLIC_URL: required('SHARING_PUBLIC_URL'), FROM_EMAIL: required('SHARING_FROM_EMAIL'),
-  RESEND_API_KEY: required('RESEND_API_KEY'), DATA_KEY: required('SHARING_DATA_KEY'), AUTH_SECRET: required('SHARING_AUTH_SECRET')
+  RESEND_API_KEY: required('RESEND_API_KEY'), VAULT_KEYS: managedVaultKey, AUTH_SECRET: required('SHARING_AUTH_SECRET')
 })
 Deno.serve(request => {
   const url = new URL(request.url)

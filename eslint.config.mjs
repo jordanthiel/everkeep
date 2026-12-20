@@ -6,7 +6,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default [
   {
-    ignores: ['out/**', 'release/**', 'dist/**', '**/node_modules/**', '**/.wrangler/**']
+    ignores: ['out/**', 'release/**', '**/dist/**', '.everkeep-temp/**', '**/node_modules/**', '**/.wrangler/**']
   },
   {
     files: ['**/*.{ts,tsx}'],

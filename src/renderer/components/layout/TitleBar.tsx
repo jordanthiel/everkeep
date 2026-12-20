@@ -8,7 +8,7 @@ export function TitleBar() {
 
   return (
     <header className="app-drag-region flex h-12 items-center justify-between border-b border-warm-200/80 bg-ivory-50/60 px-6 backdrop-blur-sm">
-      <div className="app-no-drag pl-16 text-sm text-warm-500">
+      <div className="app-no-drag min-w-0 truncate pl-8 pr-2 text-sm md:pl-16 text-warm-500">
         {session ? session.metadata.name : 'Everkeep'}
       </div>
       <div className="app-no-drag flex items-center gap-4 text-xs text-warm-500">

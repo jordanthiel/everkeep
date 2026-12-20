@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
+import { useVaultStore } from '@renderer/state/vaultStore'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Keep the loaded form as the baseline so opening an existing record is not a change.
 export function useRecordEditor<T>(form: T) {
@@ -16,6 +17,13 @@ export function useRecordEditor<T>(form: T) {
     setMessage('')
     setIsOpen(true)
   }, [])
+  useEffect(() => {
+    if (!isOpen) return
+    return () => {
+      const state = useVaultStore.getState()
+      if (state.saveStatus === 'error') state.setSaveStatus('idle')
+    }
+  }, [isOpen])
   const close = useCallback(() => setIsOpen(false), [])
   const saved = useCallback((id: string) => {
     setSavedId(id)

@@ -1,3 +1,6 @@
+import { ReleaseEvidence, Testimonials } from './components/TrustEvidence'
+import { pricingFaqs, productPreview } from './content/trust'
+import { trackMarketing } from './lib/analytics'
 import { BuySuccess } from './components/BuySuccess'
 import { DownloadButtons } from './components/DownloadButtons'
 import { EverkeepMark } from './components/EverkeepMark'
@@ -13,15 +16,15 @@ const capabilities = [
   },
   {
     title: 'Attach the real files',
-    body: 'Keep scans and PDFs with the entries they belong to. Attachments stay with your saved vault. Share an access-controlled file yourself, or optionally enable hosted access.'
+    body: 'Attach photos and PDFs from your phone in a web vault, or keep scans with your desktop records. You decide who can access them.'
   },
   {
     title: 'Leave clear instructions',
     body: 'Final wishes, letters, and household details so the people you trust are not left guessing.'
   },
   {
-    title: 'Review and share thoughtfully',
-    body: 'Review your information and invite trusted people to view or help edit what you share, in their browser or the Everkeep app.'
+    title: 'Give your family a packet they can open',
+    body: 'From the desktop app, prepare a readable packet your family can open in any browser without an account. Choose what your executor or heirs should see, add a personal introduction, preview, and save the HTML file. The saved packet is unencrypted and excludes attachments. Give it only to your intended recipient. Online shared vaults are a separate option with email sign-in.'
   }
 ]
 
@@ -70,16 +73,58 @@ function LandingPage() {
               Keep what matters, where your family can find it.
             </h1>
             <p className="mt-5 max-w-md animate-fade-up-delay-2 text-lg leading-relaxed text-charcoal-700">
-              A private desktop vault for the life and estate information someone would need if you
-              could not explain it yourself.
+              Organize important documents, contacts and instructions in one place. Give the people you trust access to what they need.
             </p>
             <div className="mt-8 animate-fade-up-delay-2">
-              <DownloadButtons downloads={downloads} />
-              <p className="mt-3 text-sm text-warm-500">
-                macOS &amp; Windows{downloads.version ? ` · v${downloads.version}` : ''} · free to try · runs on your computer
-              </p>
+              <div className="flex flex-wrap gap-3">
+                <a href="/app/" className="inline-flex min-h-12 items-center justify-center rounded-md bg-forest-700 px-6 py-3.5 font-semibold text-ivory-50 hover:bg-forest-800">Start on the web <span className="ml-3" aria-hidden="true">→</span></a>
+                <a href="#download" className="inline-flex min-h-12 items-center justify-center rounded-md border border-forest-700/30 bg-ivory-50/80 px-5 py-3 font-medium text-forest-800 hover:bg-ivory-50">Download desktop app</a>
+              </div>
+              <p className="mt-4 max-w-md text-base leading-relaxed text-charcoal-700">Start free in your browser with encrypted cloud storage, or download Everkeep to keep records and files on your computer.</p>
+              <a href="#demo" className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-forest-700 underline decoration-forest-700/30 underline-offset-4 hover:text-forest-600">
+                <span aria-hidden="true">▶</span> Watch the 1-minute demo
+              </a>
+
             </div>
           </div>
+        </div>
+      </section>
+
+      <section id="demo" aria-labelledby="demo-title" className="scroll-mt-8 border-t border-warm-200 bg-ivory-100">
+        <div className="mx-auto max-w-6xl px-6 py-20 md:px-8 md:py-24">
+          <div className="max-w-2xl">
+            <p className="font-display text-sm font-medium tracking-wide text-brass-500">See Everkeep in action · 1 minute</p>
+            <h2 id="demo-title" className="mt-3 font-display text-3xl font-medium tracking-tight text-charcoal-900 md:text-4xl">
+              Two everyday details. A useful guide for your family.
+            </h2>
+            <p className="mt-5 text-lg leading-relaxed text-charcoal-700">
+              See how to record an electricity bill and a water shutoff, then turn those details into a packet someone you trust can read.
+            </p>
+          </div>
+          <figure className="mt-10">
+            <video onPlay={(event) => { if (!event.currentTarget.dataset.analyticsStarted) { event.currentTarget.dataset.analyticsStarted = 'true'; trackMarketing('demo_started') } }} onEnded={() => trackMarketing('demo_completed')} controls playsInline preload="none" poster="/demo/household-poster.jpg" aria-label="Everkeep household walkthrough: adding records and preparing a family packet" aria-describedby="demo-caption" className="aspect-video w-full rounded-lg border border-warm-200 bg-ivory-50 shadow-sm">
+              <source src="/demo/household-walkthrough.mp4" type="video/mp4" />
+              Your browser does not support embedded video. <a href="/demo/household-walkthrough.mp4">Download the walkthrough</a>.
+            </video>
+            <figcaption id="demo-caption" className="mt-4 text-sm leading-relaxed text-warm-500">
+              Desktop app · 69 seconds · Silent, with on-screen explanations · Fictional household information. Use fullscreen to see the details.
+            </figcaption>
+          </figure>
+          {productPreview && <figure className="mt-8">
+            <img src={productPreview.src} alt={productPreview.alt} loading="lazy" className="w-full rounded-lg border border-warm-200" />
+            <figcaption className="mt-3 text-sm text-charcoal-700">{productPreview.caption}</figcaption>
+          </figure>}
+          <details className="mt-6 max-w-2xl text-sm leading-relaxed text-charcoal-700">
+            <summary className="cursor-pointer font-medium text-forest-700">Read the walkthrough</summary>
+            <ol className="mt-4 list-decimal space-y-3 pl-5">
+              <li>Start in Household and add the electricity provider, payment instructions, and where to find the bill.</li>
+              <li>Add the water shutoff location and instructions so someone can respond to a leak.</li>
+              <li>Prepare a packet for a recipient and select just those two household records.</li>
+              <li>Add a personal introduction explaining what needs attention first and where the original documents are kept.</li>
+              <li>Preview and save the readable HTML packet, then give the saved copy to your intended recipient. Saving the packet does not send it automatically.</li>
+            </ol>
+          </details>
+          <a href="#download" className="mt-8 inline-flex rounded-md bg-forest-700 px-4 py-2.5 text-sm font-medium text-ivory-50 transition hover:bg-forest-600">Try it with your own household — free</a>
         </div>
       </section>
 
@@ -87,7 +132,7 @@ function LandingPage() {
         <div className="mx-auto max-w-6xl px-6 py-20 md:px-8 md:py-28">
           <p className="font-display text-sm font-medium tracking-wide text-brass-500">What you can do</p>
           <h2 className="mt-3 max-w-2xl font-display text-3xl font-medium tracking-tight text-charcoal-900 md:text-4xl">
-            Build a clear record of the information that keeps a household going.
+            Just finished your will? Here is everything outside it.
           </h2>
           <ol className="mt-14 grid gap-10 md:grid-cols-2 md:gap-x-16 md:gap-y-12">
             {capabilities.map((item, index) => (
@@ -115,19 +160,21 @@ function LandingPage() {
           }}
         />
         <div className="relative mx-auto max-w-6xl px-6 py-20 md:px-8 md:py-28">
-          <p className="font-display text-sm font-medium tracking-wide text-brass-400">Local-first by design</p>
+          <p className="font-display text-sm font-medium tracking-wide text-brass-400">Privacy and storage</p>
           <h2 className="mt-3 max-w-2xl font-display text-3xl font-medium tracking-tight text-ivory-50 md:text-4xl">
-            Your vault never leaves your computer unless you choose to share it.
+            Choose where your records live.
           </h2>
           <p className="mt-5 max-w-xl text-lg leading-relaxed text-ivory-200/90">
-            Everkeep stores everything in a local <span className="text-ivory-50">.everkeep</span> file
-            on your machine. Optional password protection encrypts sensitive fields. File-based sharing keeps contents in a file you distribute yourself; Everkeep verifies email and manages access keys. Hosted storage is optional and uploads shared information and attachments for access without a file.
+            New web vaults encrypt records and attachments on your device before saving them online. On a new phone or computer, sign in with your email and enter your recovery key.
+          </p>
+          <p className="mt-5 max-w-xl text-lg leading-relaxed text-ivory-200/90">
+            On desktop, records and attachments stay in an encrypted file on your computer unless you enable hosted access. Everkeep checks your account online when you open or restore the file. Save your recovery key somewhere safe so you can unlock it on a new computer.
           </p>
           <dl className="mt-14 grid gap-8 sm:grid-cols-3">
             {[
-              ['SQLite vaults', 'Portable files you control and can back up yourself.'],
-              ['Optional encryption', 'Argon2id + AES-GCM for password-protected vaults.'],
-              ['Export when ready', 'Save an Everkeep file or export a readable copy.']
+              ['Web vault', 'Start in a browser and download a personal ZIP with records and files.'],
+              ['Desktop vault', 'Keep local backups and prepare a family packet on Mac or Windows.'],
+              ['Family access', 'Choose individual records, review the invitation and change access later.']
             ].map(([term, detail]) => (
               <div key={term}>
                 <dt className="font-display text-lg text-brass-400">{term}</dt>
@@ -142,8 +189,9 @@ function LandingPage() {
         <div className="mx-auto max-w-6xl px-6 py-20 md:px-8 md:py-24">
           <p className="font-display text-sm font-medium tracking-wide text-brass-500">Guided sections</p>
           <h2 className="mt-3 max-w-xl font-display text-3xl font-medium tracking-tight text-charcoal-900">
-            Structured prompts so nothing important stays only in your head.
+            An emergency binder for the details your family would otherwise have to hunt down.
           </h2>
+<p className="mt-5 max-w-xl leading-relaxed text-charcoal-700">Feel prepared instead of quietly worried. Work through one section at a time, so “if something happens to me” comes with clear instructions for the people you trust.</p>
           <ul className="mt-10 flex flex-wrap gap-x-3 gap-y-3">
             {vaultTopics.map((topic) => (
               <li
@@ -157,6 +205,8 @@ function LandingPage() {
         </div>
       </section>
 
+      <Testimonials />
+
       <section id="pricing" className="border-t border-warm-200 bg-ivory-50">
         <div className="mx-auto max-w-6xl px-6 py-20 md:px-8 md:py-28">
           <p className="font-display text-sm font-medium tracking-wide text-brass-500">Pricing</p>
@@ -165,38 +215,50 @@ function LandingPage() {
           </h2>
           <p className="mt-4 max-w-xl text-lg leading-relaxed text-charcoal-700">
             Start with {checkout.freeEntryCap} entries and {checkout.freeAttachmentCap} attachments.
-            Your vault never locks — unpaid installs stay readable and exportable forever.
+            You can still read and export existing records when you reach a free limit.
           </p>
+          <ReleaseEvidence downloads={downloads} />
           <div className="mt-12 grid gap-8 md:grid-cols-2">
-            <div>
+            <div className="rounded-lg border border-warm-200 p-6">
               <h3 className="font-display text-xl font-medium text-charcoal-900">Free</h3>
               <p className="mt-2 text-sm leading-relaxed text-charcoal-700">
                 Up to {checkout.freeEntryCap} entries, {checkout.freeAttachmentCap} attachments, and
-                watermarked HTML reports. Enough to finish a real household vault and decide if
-                Lifetime is worth it.
+                watermarked desktop HTML reports. Web vaults support files up to 10 MB each and 100 MB total.
               </p>
             </div>
-            <div>
+            <div className="rounded-lg border-2 border-forest-700 bg-ivory-100 p-6 shadow-soft">
+              <span className="mb-4 inline-block rounded-full bg-forest-700 px-3 py-1 text-xs font-medium text-ivory-50">Recommended</span>
               <h3 className="font-display text-xl font-medium text-charcoal-900">
                 Lifetime · ${checkout.lifetimePriceUsd}
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-charcoal-700">
-                One-time payment for unlimited entries and attachments, clean exports, and continued
-                updates. Use the same email at checkout and in the app—your purchase is restored automatically, with no license key.
+                One-time payment for unlimited desktop records and attachments, clean desktop exports, and continued updates. Web storage limits still apply. Use the same email at checkout and in the app—your purchase is restored automatically, with no license key.
               </p>
+              <p className="mt-4 text-sm font-medium text-forest-700">$79 once, with no monthly bill. Less than a year of Trustworthy Silver ($120, billed annually). <a href="/vs/trustworthy" className="underline underline-offset-4">Compare the two</a>.</p>
               <a
                 href={checkout.paymentLink}
+                onClick={() => trackMarketing('checkout_started', { price_usd: checkout.lifetimePriceUsd })}
                 className="mt-5 inline-flex rounded-md bg-forest-700 px-3.5 py-2 text-sm font-medium text-ivory-50 transition hover:bg-forest-600"
               >
                 Buy Lifetime — ${checkout.lifetimePriceUsd}
               </a>
+              <p className="mt-3 text-sm leading-relaxed text-charcoal-700">30-day money-back guarantee — if your family would not use it, <a href="mailto:support@useeverkeep.com" className="underline">email us</a> for a full refund. <a href="/refunds" className="underline">Refund terms</a>.</p>
+              <p className="mt-2 text-xs text-charcoal-700">Secure checkout with Stripe.</p>
             </div>
           </div>
           <p className="mt-10 max-w-2xl text-sm leading-relaxed text-warm-500">
             Does my vault lock if I don&apos;t pay? No. Free caps only affect creating new entries,
             attaching more files, and watermark-free exports. Opening, reading, reviewing, and
-            backing up always work.
+            backing up remain free. Email-protected vaults still require online verification to unlock.
           </p>
+          <div className="mt-8 max-w-2xl space-y-6">
+            {pricingFaqs.map(faq => <div key={faq.question}>
+              <h3 className="font-display text-lg font-medium">{faq.question}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-charcoal-700">{faq.answer}</p>
+            </div>)}
+          </div>
+          <p className="mt-8 max-w-2xl text-sm leading-relaxed text-forest-700">For family access online, select Sharing in your web vault and invite someone. Once they accept, compare safety codes and approve their access. On desktop, use Review &amp; share to prepare a recipient file or a readable offline packet. Keep your owner backup for your own recovery.</p>
+          <p className="mt-4 text-sm text-charcoal-700">For personal and household records. No business or team plans.</p>
         </div>
       </section>
 
@@ -208,11 +270,10 @@ function LandingPage() {
               Download Everkeep
             </h2>
             <p className="mt-4 text-lg leading-relaxed text-charcoal-700">
-              Install on your Mac or Windows PC and create your first vault in minutes. Free to try
-              with {checkout.freeEntryCap} entries — your information is saved locally until you choose online sharing.
+              Keep your records and files on your Mac or Windows PC. New desktop vaults require online email verification to create, unlock and restore. You can use up to {checkout.freeEntryCap} entries for free.
             </p>
             <div className="mt-8">
-              <DownloadButtons downloads={downloads} />
+              <DownloadButtons downloads={downloads} placement="footer" />
             </div>
             <p className="mt-4 text-sm text-warm-500">
               Looking for an older build?{' '}
@@ -231,6 +292,15 @@ function LandingPage() {
             <EverkeepMark size="sm" />
             <p className="max-w-xl text-sm leading-relaxed text-warm-500">{LEGAL_DISCLAIMER}</p>
           </div>
+          <nav aria-label="More about Everkeep" className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-forest-700">
+            <a className="inline-flex min-h-11 items-center underline" href="/share/">Open a shared vault or recipient file</a>
+            <a className="inline-flex min-h-11 items-center underline" href="/vs/trustworthy">Everkeep vs Trustworthy</a>
+            <a className="inline-flex min-h-11 items-center underline" href="/vs/local-legacy-vault">Everkeep vs Local Legacy Vault</a>
+            <a className="inline-flex min-h-11 items-center underline" href="/vs/nokbox">Nokbox alternative</a>
+            <a className="inline-flex min-h-11 items-center underline" href="/refunds">Refund terms</a>
+            <a className="inline-flex min-h-11 items-center underline" href={downloads.releases}>Release history</a>
+            <a className="inline-flex min-h-11 items-center underline" href="mailto:support@useeverkeep.com">Contact support</a>
+          </nav>
           <p className="mt-10 text-sm text-warm-400">© {new Date().getFullYear()} Everkeep</p>
         </div>
       </footer>

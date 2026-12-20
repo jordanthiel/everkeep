@@ -12,6 +12,7 @@ export type PersonRelationship =
   | (string & {})
 
 export const PERSON_RELATIONSHIP_OPTIONS: Array<{ value: PersonRelationship; label: string }> = [
+  { value: '', label: 'Not specified' },
   { value: 'self', label: 'Self' },
   { value: 'spouse', label: 'Spouse' },
   { value: 'partner', label: 'Partner' },

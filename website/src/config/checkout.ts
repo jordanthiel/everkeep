@@ -8,6 +8,6 @@ export const checkout = {
     import.meta.env.VITE_STRIPE_PAYMENT_LINK?.trim() ||
     'https://buy.stripe.com/test_everkeep_lifetime',
   lifetimePriceUsd: 79,
-  freeEntryCap: 15,
+  freeEntryCap: 5,
   freeAttachmentCap: 5
 } as const

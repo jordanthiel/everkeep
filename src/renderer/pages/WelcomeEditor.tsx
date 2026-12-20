@@ -25,7 +25,7 @@ export function WelcomeEditor({ snapshot, onSaved }: { snapshot: SharedSnapshot 
       const latest = await unwrap(getEverkeepApi().vault.getHandoff())
       const next = await unwrap(getEverkeepApi().vault.updateHandoff({ ...latest, ...form }))
       setSaved(pickWelcome(next)); setForm(pickWelcome(next)); await cache.invalidateQueries({ queryKey: ['handoff'] }); await onSaved()
-      setNotice('Welcome saved. Online recipients see it after synchronization; file recipients need a newly saved shared file.')
+      setNotice(document.documentElement.dataset.platform === 'web' ? 'Welcome saved. People with access can see it online.' : 'Welcome saved. Online recipients see it after synchronization; file recipients need a newly saved shared file.')
     } catch (error) { setError(error instanceof Error ? error.message : 'Unable to save the welcome.') } finally { setBusy(false) }
   }
   return <section className="ek-card"><h2>Welcome your recipients</h2><p>Begin with a few words in your own voice. This welcome is the same for everyone you share it with.</p><p className="ek-muted">The welcome is part of “Starting information and access instructions.” Sharing it includes that entire record, including its access instructions. Choosing a letter here does not give anyone access to it.</p>

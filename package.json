@@ -1,6 +1,6 @@
 {
   "name": "everkeep",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Modern local-first estate & life information organizer",
   "main": "./out/main/index.js",
   "author": "Everkeep",
@@ -41,6 +41,7 @@
   "dependencies": {
     "@noble/ed25519": "^2.3.0",
     "@noble/hashes": "^2.3.0",
+    "@segment/analytics-node": "^3.1.0",
     "@tanstack/react-query": "^5.66.0",
     "better-sqlite3": "12.4.1",
     "clsx": "^2.1.1",

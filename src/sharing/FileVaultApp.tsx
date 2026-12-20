@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SharingClient, SharedVaultView } from '../shared/sharing'
-import { AccessFileSchema, MAX_ACCESS_FILE_BYTES, fromBase64, openRecord, sealRecord, type AccessFile } from '../shared/accessFile'
+import { parseRecipientFile, MAX_ACCESS_FILE_BYTES, fromBase64, openRecord, sealRecord, type AccessFile } from '../shared/accessFile'
 import { SharedVaultApp } from './SharedVaultApp'
 import { message } from './SharingAccount'
 
@@ -19,7 +19,7 @@ export function FileVaultApp({ client, initialVaultId, desktop = false, onEditin
   const clear = useCallback(() => { current.current = null; setFile(null); setDirty(false); setError('') }, [])
   useEffect(() => {
     if (!takeOpenFile) return
-    void takeOpenFile().then(text => { if (text) { const next = AccessFileSchema.parse(JSON.parse(text)); current.current = next; setFile(next); setDirty(false) } }).catch(error => setError(message(error)))
+    void takeOpenFile().then(text => { if (text) { const next = parseRecipientFile(text); current.current = next; setFile(next); setDirty(false) } }).catch(error => setError(message(error)))
   }, [takeOpenFile, initialVaultId])
   const wrapped = useMemo<SharingClient>(() => {
     async function access() {
@@ -83,11 +83,8 @@ export function FileVaultApp({ client, initialVaultId, desktop = false, onEditin
         setBusy(true); setError('')
         try {
           if (selected.size > MAX_ACCESS_FILE_BYTES) throw new Error('Shared files are limited to 200 MB.')
-          const raw = await selected.text()
-          let value: unknown
-          try { value = JSON.parse(raw) } catch { throw new Error('This is an original local vault. Ask its owner to save an access-controlled file from Review & share.') }
-          if ((value as { format?: string })?.format !== 'everkeep-access') throw new Error('This file uses local password protection. Its owner must save an access-controlled copy for email-based permissions.')
-          const next = AccessFileSchema.parse(value); current.current = next; setFile(next); setDirty(false)
+          const next = parseRecipientFile(await selected.text())
+          current.current = next; setFile(next); setDirty(false)
         } catch (error) { setError(message(error)) } finally { setBusy(false) }
       }} /></label>
       </details>

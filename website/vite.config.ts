@@ -17,6 +17,7 @@ export default defineConfig(({ mode, command }) => {
     throw new Error('Production website builds require VITE_STRIPE_PAYMENT_LINK.')
   }
   if (developing && !endpoint) throw new Error('Local development requires a local Supabase endpoint. Run npm run dev:local from the repository root.')
+  if (!developing && mode === 'production' && !endpoint) throw new Error('Production web vaults require VITE_SHARING_ENDPOINT.')
   if (endpoint) {
     const parsed = new URL(endpoint)
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
@@ -24,12 +25,28 @@ export default defineConfig(({ mode, command }) => {
     if (!(parsed.protocol === 'https:' || (developing && loopback && parsed.protocol === 'http:')) || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname.replace(/\/$/, '') !== '/functions/v1/sharing') throw new Error('VITE_SHARING_ENDPOINT must be an HTTPS sharing function URL (loopback HTTP is allowed in local development).')
   }
   return {
-  plugins: [react()],
-  resolve: { dedupe: ['react', 'react-dom'] },
+  plugins: [react(), {
+    name: 'marketing-preview-routes',
+    configurePreviewServer(server) {
+      // Match the production host rewrites when previewing the static build.
+      server.middlewares.use((req, _res, next) => {
+        const url = new URL(req.url || '/', 'http://localhost')
+        if (/^\/vs\/(trustworthy|local-legacy-vault|nokbox)\/?$/.test(url.pathname) || /^\/refunds\/?$/.test(url.pathname)) {
+          req.url = `${url.pathname.replace(/\/$/, '')}/index.html${url.search}`
+        }
+        next()
+      })
+    }
+  }],
+  resolve: {
+    dedupe: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query', 'zustand'],
+    alias: { '@renderer': fileURLToPath(new URL('../src/renderer', import.meta.url)), '@shared': fileURLToPath(new URL('../src/shared', import.meta.url)) }
+  },
   build: {
     rolldownOptions: {
       input: {
         website: fileURLToPath(new URL('./index.html', import.meta.url)),
+        app: fileURLToPath(new URL('./app/index.html', import.meta.url)),
         share: fileURLToPath(new URL('./share/index.html', import.meta.url))
       }
     }

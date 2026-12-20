@@ -19,3 +19,22 @@ CREATE TABLE billing_orders (
 CREATE INDEX billing_orders_email ON billing_orders(email);
 CREATE INDEX billing_orders_account ON billing_orders(account_id);
 CREATE TABLE billing_payment_blocks (payment_intent TEXT PRIMARY KEY, reason TEXT NOT NULL);
+
+-- Only encrypted account backups and envelopes are stored here. No browser grants.
+create table e2ee_profiles (
+  account_id text primary key references users(id) on delete cascade,
+  public_key text not null,
+  backup text not null
+);
+create table e2ee_documents (
+  vault_id text primary key references vaults(id) on delete cascade,
+  seq integer not null check (seq > 0),
+  document text not null
+);
+create table e2ee_blobs (
+  vault_id text not null references vaults(id) on delete cascade,
+  blob_id text not null,
+  bytes integer not null check (bytes > 0),
+  staged_at text,
+  primary key (vault_id,blob_id)
+);

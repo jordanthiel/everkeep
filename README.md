@@ -1,12 +1,20 @@
 # Everkeep
 
-A modern local-first desktop application for organizing the information your family would need if you couldn’t be there to explain it.
+Everkeep helps families organize contacts, documents and instructions. Start in a browser with encrypted cloud storage or use the desktop app to keep records and files on your computer.
 
 Everkeep is **not** a will-creation tool and does not provide legal, tax, or financial advice.
 
-New vaults require verified email sign-in and an internet connection to create, open, unlock, or restore. Records and attachments remain encrypted in the local file; the sharing service holds an encrypted owner-only unlock secret. Backups and personal copies retain the same protection. Existing vaults keep their original password or unprotected behavior.
+New vaults use end-to-end encryption. Save the recovery key during setup. Restore access on a new device by signing in and entering the key or opening the recovery file. A trusted device can export another copy. Losing the key and all trusted devices loses access. Email verification alone cannot recover encrypted data.
 
-Deploy the owner-key database migration and sharing function before releasing this desktop version; see [Supabase setup](supabase/README.md). Local development needs `EVERKEEP_SHARING_URL` pointing to that service to create new vaults.
+For an existing registration, choose **Enable end-to-end encryption** from My vaults or Shared vaults after updating all devices. Verify each recipient again. Older clients cannot open upgraded vaults. See the [encryption rollout and recovery guide](supabase/README.md#end-to-end-encryption).
+
+Web vaults at `/app/` use the sharing service from creation. They require verified email and an internet connection. Download an unencrypted personal ZIP to keep a readable offline copy with attachments. See [web setup and testing](website/README.md).
+
+New desktop vaults require verified email sign-in and an internet connection to create, open, unlock, or restore. Records and attachments remain encrypted in the local file; the device protects the file unlock secret inside the owner’s encrypted envelope. Backups and personal copies retain the same protection. Existing vaults keep their original password or unprotected behavior.
+
+Desktop keeps up to five daily automatic copies per vault file in Everkeep Backups. Moving or restoring a file to a new path starts a separate history. Older copies stay in place. Keep a verified backup on separate storage as well.
+
+Deploy the database migrations and sharing function before releasing either client. For details, see [Supabase setup](supabase/README.md). Local development needs `EVERKEEP_SHARING_URL` pointing to that service to create new vaults.
 
 Lifetime purchases follow the verified email account. Sign in with the checkout email to restore paid features automatically; no license key is required. See [billing setup](supabase/README.md#email-based-lifetime-purchases) for Stripe configuration and migration of older purchases.
 
@@ -131,3 +139,28 @@ React Renderer
 ```
 
 Sensitive vault contents are never transmitted to a backend. Password encryption lands in Step 4.
+
+## Product analytics (Segment → Mixpanel)
+
+Website funnel events and desktop usage events route through Segment. No direct Mixpanel SDK is installed. Tracking stays disabled when a Segment source write key is absent.
+
+### Activation
+
+1. Create or select a JavaScript website source and a Node.js desktop source in Segment. Copy their **write keys** from Sources → Settings. These are different from a Mixpanel token.
+2. Set `VITE_SEGMENT_WRITE_KEY` in the website build environment (or `website/.env.local`). Set `EVERKEEP_SEGMENT_WRITE_KEY` in the desktop build environment (or root `.env.local`) and as a GitHub Actions repository variable for both desktop release workflows. Those workflows require it to prevent publishing installers with inactive tracking. Rebuild each application after changing its key; packaged desktop builds embed the source key. Use separate test sources for local verification. Website development tracking additionally requires `VITE_ANALYTICS_IN_DEV=true`.
+3. Connect both sources to a **Mixpanel (Actions)** destination in Segment, using project token `4296202df97d04b162f664f04b1c702a`. Use cloud delivery. Map Track calls to Mixpanel events and Identify calls to user profiles. Ensure event names and properties pass through unchanged and use the Actions destination's Simplified ID Merge mappings for Segment `userId` and `anonymousId`. Do not create a second direct Mixpanel pipeline.
+4. Trigger events with a test source: open the landing page, play the demo, click a download, and click Buy Lifetime; open desktop, sign in, create a vault, and save a record. Check the Segment source debugger, then Mixpanel Live View for matching names, properties, and identities. Ingestion is **not verified** until events appear there.
+
+Destination documentation: https://www.twilio.com/docs/segment/connections/destinations/catalog/actions-mixpanel
+
+### Tracking contract
+
+- Website: `website_viewed` once per document load; `demo_started` once per video element; `demo_completed` on video completion; `download_clicked` with platform, architecture and hero/footer placement; `checkout_started` on the purchase link with displayed USD price; `checkout_return_viewed` on the success page. Returning to the success URL does **not** prove payment, so it is never recorded as a purchase. Verified revenue needs Stripe webhook tracking separately.
+- Website attribution: only `utm_source`, `utm_medium`, and `utm_campaign` (up to 100 characters each), plus the referrer origin. URLs and referrers exclude query strings and fragments. Events contain `platform=web`. Segment's anonymous browser identity joins the website funnel within that browser.
+- Desktop: `app_opened` once per process start; `sign_in_completed` after successful email verification; `vault_created` after successful local creation; `vault_opened` after successful open; `record_saved` after successful entry, person, financial-account, contact or digital-account creation/update. Record events carry only `record_kind` and `operation`. All desktop events carry `platform=desktop`, `os`, and `app_version`. Failed operations and canceled dialogs do not produce success events.
+- Desktop identities: a random anonymous ID persists in the app data directory. Verified account UUIDs identify users on sign-in and session restore, without names or email traits. Logout/account switching rotates anonymous identity. No vault IDs, paths, names, field values, passwords, attachment contents or emails are tracked.
+- Website anonymous users and signed-in desktop users are not automatically joined across the download/install boundary. No account signup event is invented from repeated email verification. Cross-platform attribution and first-time signup tracking require an explicit account-level bridge/backend event.
+- User confirmed no EU/California audience for this Quick Start; no new consent prompt is added. Revisit initialization gating if the audience or consent policy changes.
+- Offline/network failures are best effort and never prevent vault operations. Desktop flushes queued events for at most 1.5 seconds on quit; this is not a durable offline queue. Website delivery uses fetch keepalive for navigation events.
+
+Implementation: `website/src/lib/analytics.ts`, `src/main/services/AnalyticsService.ts`, successful desktop IPC handlers, and the desktop sharing session callback. Validate with `npx vitest run tests/analytics.test.ts tests/marketing-analytics.test.ts`, both builds, typecheck and lint. Keep future events explicitly named and minimize their properties.

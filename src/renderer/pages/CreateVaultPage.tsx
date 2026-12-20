@@ -14,7 +14,13 @@ import { cn } from '@renderer/lib/utils'
 
 type Step = 1 | 2 | 3
 
-export function CreateVaultPage() {
+interface CloudSetup {
+  account: Account
+  create: (input: import('@shared/types/vault').CreateVaultInput) => Promise<void>
+  back: () => void
+}
+
+export function CreateVaultPage({ cloud }: { cloud?: CloudSetup }) {
   const navigate = useNavigate()
   const setSession = useVaultStore((s) => s.setSession)
 
@@ -30,11 +36,12 @@ export function CreateVaultPage() {
     householdName: ''
   })
 
-  const [account, setAccount] = useState<Account | null>(null)
+  const [account, setAccount] = useState<Account | null>(cloud?.account ?? null)
   const [selectedFilePath, setFilePath] = useState<string | null>(null)
   const [defaultDirectory, setDefaultDirectory] = useState<string | null>(null)
 
   useEffect(() => {
+    if (cloud) return
     let active = true
     void unwrap(getEverkeepApi().vault.getDefaultVaultDir())
       .then((directory) => { if (active) setDefaultDirectory(directory) })
@@ -42,7 +49,7 @@ export function CreateVaultPage() {
         if (active) setError(err instanceof Error ? err.message : 'Unable to load the default location. Choose a location to continue.')
       })
     return () => { active = false }
-  }, [])
+  }, [cloud])
 
   const suggestedName = useMemo(() => {
     if (owner.householdName.trim()) return owner.householdName.trim()
@@ -54,7 +61,7 @@ export function CreateVaultPage() {
     character.charCodeAt(0) < 32 || /[<>:"/\\|?*]/.test(character) ? '-' : character
   ).join('').replace(/[. ]+$/, '') || 'My Family'
   const separator = defaultDirectory?.includes('\\') ? '\\' : '/'
-  const filePath = selectedFilePath ?? (defaultDirectory ? `${defaultDirectory}${separator}${safeFileName}.everkeep` : null)
+  const filePath = cloud ? "web" : selectedFilePath ?? (defaultDirectory ? `${defaultDirectory}${separator}${safeFileName}.everkeep` : null)
 
   function validateStep1(): boolean {
     if (!owner.firstName.trim() || !owner.lastName.trim()) {
@@ -89,19 +96,18 @@ export function CreateVaultPage() {
     setBusy(true)
     setError(null)
     try {
-      const session = await unwrap(
-        getEverkeepApi().vault.create({
-          ownerEmail: account.email,
-          name: suggestedName,
-          filePath,
-          householdName: owner.householdName || suggestedName,
-          ownerFirstName: owner.firstName,
-          ownerLastName: owner.lastName,
-          ownerPreferredName: owner.preferredName || undefined,
-          spousePartnerName: owner.spousePartner || undefined
-        })
-      )
-      setSession(session)
+      const input = {
+        ownerEmail: account.email,
+        name: suggestedName,
+        filePath,
+        householdName: owner.householdName || suggestedName,
+        ownerFirstName: owner.firstName,
+        ownerLastName: owner.lastName,
+        ownerPreferredName: owner.preferredName || undefined,
+        spousePartnerName: owner.spousePartner || undefined
+      }
+      if (cloud) return await cloud.create(input)
+      setSession(await unwrap(getEverkeepApi().vault.create(input)))
       navigate('/')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create vault.')
@@ -116,7 +122,7 @@ export function CreateVaultPage() {
         <button
           type="button"
           disabled={busy}
-          onClick={() => (step === 1 ? navigate('/welcome') : setStep((s) => (s - 1) as Step))}
+          onClick={() => (cloud ? (step === 1 ? cloud.back() : setStep(1)) : step === 1 ? navigate('/welcome') : setStep((s) => (s - 1) as Step))}
           className="mb-6 inline-flex items-center gap-1.5 text-sm text-warm-500 hover:text-charcoal-800"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -126,7 +132,7 @@ export function CreateVaultPage() {
         <EverkeepMark className="mb-6" />
 
         <div className="mb-8 flex gap-2">
-          {[1, 2, 3].map((n) => (
+          {(cloud ? [1, 3] : [1, 2, 3]).map((n) => (
             <div
               key={n}
               className={cn(
@@ -189,7 +195,7 @@ export function CreateVaultPage() {
                   onChange={(e) => setOwner((o) => ({ ...o, householdName: e.target.value }))}
                 />
                 <p className="mt-1 text-xs text-warm-400">
-                  Labels the vault file and home screen. It is not a legal name.
+                  {cloud ? 'Labels the vault and home screen. Approved recipients can see this name.' : 'Labels the vault file and home screen. It is not a legal name.'}
                 </p>
               </div>
             </div>
@@ -197,7 +203,7 @@ export function CreateVaultPage() {
             <div className="mt-8 flex justify-end">
               <Button
                 onClick={() => {
-                  if (validateStep1()) setStep(2)
+                  if (validateStep1()) setStep(cloud ? 3 : 2)
                 }}
               >
                 Continue
@@ -210,11 +216,11 @@ export function CreateVaultPage() {
         {step === 2 && (
           <div>
             <h1 className="font-display text-3xl font-medium text-charcoal-900">Secure your vault with your email</h1>
-            <p className="mt-3 text-warm-500">Your original vault is encrypted and can only be unlocked by your verified account. Your records stay in the file on your computer. Internet access is required each time you open or unlock it.</p>
+            <p className="mt-3 text-warm-500">Your records stay encrypted in the file on your computer. Each time you open it, Everkeep checks your account online. On a new device you’ll also need your recovery key.</p>
             <div className="ek-sharing mt-6" style={{ padding: 0 }}>
               <SharingAccount client={getEverkeepApi().sharing} onChange={setAccount} ownerVault />
             </div>
-            <p className="mt-3 text-sm text-warm-500">Keep access to this email account. You can invite other people to separate shared copies after creating your vault.</p>
+            <p className="mt-3 text-sm text-warm-500">Keep your recovery key separate from your vault. Email access alone can’t recover your records.</p>
             <div className="mt-8 flex justify-end">
               <Button disabled={!account} onClick={() => { setError(null); setStep(3) }}>Continue<ArrowRight className="h-4 w-4" /></Button>
             </div>
@@ -224,15 +230,15 @@ export function CreateVaultPage() {
         {step === 3 && (
           <div>
             <h1 className="font-display text-3xl font-medium text-charcoal-900">
-              Where should we save your vault?
+              {cloud ? 'Save your vault online' : 'Where should we save your vault?'}
             </h1>
             <p className="mt-2 text-warm-500">
-              Your Everkeep Vault is a single file on your computer. We’ll save it in
-              Documents/Everkeep unless you choose another location.
+              {cloud ? 'Your device encrypts records and attachments before saving them online. Keep your recovery key safe. You’ll need it and your verified email on a new device.' : 'Your Everkeep Vault is a single file on your computer. We’ll save it in Documents/Everkeep unless you choose another location.'}
             </p>
 
             <div className="mt-8 rounded-xl border border-warm-200 bg-ivory-50 p-5">
               <p className="mb-3 text-sm text-forest-700">Owner: {account?.email}</p>
+              {cloud ? <p className="break-words font-medium">{suggestedName}</p> : <>
               <p className="text-sm font-medium text-charcoal-800">Vault file</p>
               <p className="mt-1 break-all text-sm text-warm-500">
                 {filePath ?? 'Choose a location to continue.'}
@@ -240,7 +246,7 @@ export function CreateVaultPage() {
               <Button className="mt-4" variant="secondary" disabled={busy} onClick={() => void pickLocation()}>
                 <Folder className="h-4 w-4" />
                 Change location
-              </Button>
+              </Button></>}
             </div>
 
             <div className="mt-8 flex justify-end">

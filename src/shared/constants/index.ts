@@ -45,7 +45,7 @@ export const LEGAL_DISCLAIMER =
   'Everkeep helps you organize and communicate information. It does not create a will, trust, power of attorney, beneficiary designation, or other legally binding estate-planning document and does not provide legal, tax, or financial advice.'
 
 /** Freemium caps for unpaid installs. */
-export const FREE_ENTRY_CAP = 15
+export const FREE_ENTRY_CAP = 5
 export const FREE_ATTACHMENT_CAP = 5
 
 /** One-time Lifetime price shown in-app (actual charge is set on the Stripe Payment Link). */

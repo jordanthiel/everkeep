@@ -10,7 +10,7 @@ interface VaultUiState {
 
 export const useVaultStore = create<VaultUiState>((set) => ({
   session: null,
-  setSession: (session) => set({ session }),
+  setSession: (session) => set({ session, saveStatus: 'idle' }),
   saveStatus: 'idle',
   setSaveStatus: (saveStatus) => set({ saveStatus })
 }))

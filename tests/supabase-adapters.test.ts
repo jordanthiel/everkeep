@@ -33,6 +33,21 @@ describe('Supabase integration contracts', () => {
   })
 })
 describe('sharing session renewal', () => {
+  it('clears the account immediately while remote logout still has the original token', async () => {
+    const original = session(), next = session(), persisted = vi.fn()
+    let finish!: (response: Response) => void
+    const transport = new SharingTransport('https://example.com', persisted, original, (_, init) => {
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer ' + original.token)
+      return new Promise(resolve => { finish = resolve })
+    })
+    const pending = transport.logout()
+    expect(transport.session).toBeNull()
+    expect(persisted).toHaveBeenCalledWith(null)
+    transport.setSession(next)
+    finish(Response.json({}))
+    await pending
+    expect(transport.session).toEqual(next)
+  })
   it('renews once for concurrent requests and persists the rotated refresh token', async () => {
     const initial = session(); initial.expiresAt = 0
     const next = { ...initial, token: 'next-access', refreshToken: 'next-refresh', expiresAt: Date.now() + 3600000 }, persisted = vi.fn()

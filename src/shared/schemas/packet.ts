@@ -14,7 +14,7 @@ export const PacketDraftSchema = z.object({
   selection: z.object({ people: z.array(z.string().uuid()), accounts: z.array(z.string().uuid()), entries: z.array(z.string().uuid()) }),
   includeStartHere: z.boolean(), includeAccessPlan: z.boolean(), includePrivateLetters: z.boolean(), includeSensitive: z.boolean(),
   introduction: PacketIntroductionSchema,
-  latestExport: z.object({ path: z.string().max(4000), savedAt: z.string().datetime(), recipient: z.string().max(200), signature: z.string().max(200000), deliveredAt: z.string().datetime().or(z.literal('')) }).nullable()
+  latestExport: z.object({ path: z.string().max(4000), savedAt: z.string().datetime(), recipient: z.string().max(200), signature: z.string().max(200000), fingerprint: z.string().length(64).optional(), deliveredAt: z.string().datetime().or(z.literal('')) }).nullable()
 })
 
 export const SavePacketDraftSchema = z.object({ vaultId: z.string().uuid(), draft: PacketDraftSchema })

@@ -33,12 +33,14 @@ export const PersonRoleSchema = z.enum([
   'other'
 ])
 
+export const ContactEmailSchema = z.string().trim().max(200).email('Enter a valid email address or leave it blank.').or(z.literal('')).nullable().optional()
+
 export const CreatePersonSchema = z.object({
   fullName: z.string().min(1).max(200),
   relationship: PersonRelationshipSchema.or(z.string().trim().min(1).max(100)).nullable().optional(),
   dateOfBirth: z.string().max(32).nullable().optional(),
   phone: z.string().max(50).nullable().optional(),
-  email: z.string().max(200).nullable().optional(),
+  email: ContactEmailSchema,
   address: z.string().max(500).nullable().optional(),
   company: z.string().max(200).nullable().optional(),
   website: z.string().max(300).nullable().optional(),
@@ -52,7 +54,7 @@ export const UpdatePersonSchema = z.object({
   relationship: PersonRelationshipSchema.or(z.string().trim().min(1).max(100)).nullable().optional(),
   dateOfBirth: z.string().max(32).nullable().optional(),
   phone: z.string().max(50).nullable().optional(),
-  email: z.string().max(200).nullable().optional(),
+  email: ContactEmailSchema,
   address: z.string().max(500).nullable().optional(),
   company: z.string().max(200).nullable().optional(),
   website: z.string().max(300).nullable().optional(),

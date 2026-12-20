@@ -73,7 +73,7 @@ export function UnlockPage() {
             />
           </div>
           </>}
-          {error && <p className="mt-3 text-sm text-red-800">{error}</p>}
+          {error && <p role="alert" className="mt-3 text-sm text-red-800">{error}</p>}
           <div className="mt-6 flex gap-3">
             {!session?.metadata.ownerEmail && <Button className="flex-1" disabled={busy || !password} onClick={() => void unlock()}>
               {busy ? 'Unlocking…' : 'Unlock'}

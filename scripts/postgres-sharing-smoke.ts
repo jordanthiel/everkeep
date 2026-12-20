@@ -1,3 +1,4 @@
+import { testVaultKeys } from '../tests/fixtures/vault-keys'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -25,7 +26,7 @@ try {
   await database.prepare('INSERT INTO rate_limits(key,count,expires) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count = CASE WHEN rate_limits.expires < ? THEN 1 ELSE rate_limits.count+1 END, expires = CASE WHEN rate_limits.expires < ? THEN ? ELSE rate_limits.expires END RETURNING count').bind('probe', Date.now()+10000, Date.now(), Date.now(), Date.now()+10000).first()
   const objects = new Map<string, Uint8Array>()
   const sentMail: { to: string; text: string }[] = []
-  const handler = createSharingHandler({ DB: database, AUTH: authFixture(() => {}), FILES: { put: async (key, value) => { objects.set(key, typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value)) }, get: async key => objects.has(key) ? { arrayBuffer: async () => new Uint8Array(objects.get(key)!).buffer } : null, delete: async key => { objects.delete(key) } }, PUBLIC_URL: 'https://everkeep.example/share', FROM_EMAIL: 'sharing@example.com', RESEND_API_KEY: '', AUTH_SECRET: 'test-secret'.repeat(5), DATA_KEY: Buffer.alloc(32, 9).toString('base64') }, { mail: async (to, _subject, text) => { sentMail.push({ to, text }) } })
+  const handler = createSharingHandler({ DB: database, AUTH: authFixture(() => {}), FILES: { put: async (key, value) => { objects.set(key, typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value)) }, get: async key => objects.has(key) ? { arrayBuffer: async () => new Uint8Array(objects.get(key)!).buffer } : null, delete: async key => { objects.delete(key) } }, PUBLIC_URL: 'https://everkeep.example/share', FROM_EMAIL: 'sharing@example.com', RESEND_API_KEY: '', AUTH_SECRET: 'test-secret'.repeat(5), VAULT_KEYS: testVaultKeys() }, { mail: async (to, _subject, text) => { sentMail.push({ to, text }) } })
   async function call(path: string, token = '', method = 'GET', body?: unknown) {
     const response = await handler(new Request(`https://project.supabase.co/api${path}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }))
     return { status: response.status, data: await response.json() }

@@ -1,5 +1,5 @@
 import type { VaultDatabase } from '../database/connection'
-import { withTransaction } from '../database/connection'
+import { withTransaction } from '../database/transaction'
 import { EMPTY_HANDOFF, type FamilyHandoff } from '../../shared/types/handoff'
 export class HandoffRepository {
   constructor(private readonly db: VaultDatabase) {}

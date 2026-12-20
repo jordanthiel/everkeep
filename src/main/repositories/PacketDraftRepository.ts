@@ -1,4 +1,4 @@
-import { withTransaction, type VaultDatabase } from '../database/connection'
+import { withTransaction, type VaultDatabase } from '../database/transaction'
 import { PacketDraftSchema } from '../../shared/schemas/packet'
 import type { PacketDraft } from '../../shared/types/packet'
 export class PacketDraftRepository {

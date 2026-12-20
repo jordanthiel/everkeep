@@ -1,3 +1,4 @@
+import { trackDesktop } from '../services/AnalyticsService'
 import { queueAccessFile } from '../files/AccessFileRequests'
 import { registerSharingHandlers } from './sharingHandlers'
 import { SavePacketDraftSchema } from '../../shared/schemas/packet'
@@ -129,6 +130,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.vault.getHandoff, async () => { try { return ok(service.getHandoff()) } catch (error) { return fromError(error) } })
   ipcMain.handle(IpcChannels.vault.updateHandoff, async (_event, raw) => { try { return ok(service.updateHandoff(HandoffSchema.parse(raw))) } catch (error) { return fromError(error) } })
   ipcMain.handle(IpcChannels.vault.getExportCatalog, async () => { try { return ok(service.getExportCatalog()) } catch (error) { return fromError(error) } })
+  ipcMain.handle(IpcChannels.vault.reportFingerprint, async (_event, raw) => {
+    try { return ok(service.reportFingerprint(ExportOptionsSchema.parse(raw))) } catch (error) { return fromError(error) }
+  })
   ipcMain.handle(IpcChannels.vault.previewReport, async (_event, raw) => { try { return ok(service.previewReport(ExportOptionsSchema.parse(raw))) } catch (error) { return fromError(error) } })
   ipcMain.handle(IpcChannels.vault.verifyBackup, async (_event, raw) => { try { return ok(await service.verifyBackup(BackupCheckSchema.parse(raw))) } catch (error) { return fromError(error) } })
   ipcMain.handle(IpcChannels.vault.restoreBackup, async (_event, raw) => { try { return ok(await service.restoreBackup(RestoreBackupSchema.parse(raw))) } catch (error) { return fromError(error) } })
@@ -251,7 +255,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.vault.create, async (_event, raw) => {
     try {
       const input = CreateVaultSchema.parse(raw)
-      return ok(await sharing.createOwnerVault(input))
+      const session = await sharing.createOwnerVault(input)
+      trackDesktop('vault_created')
+      return ok(session)
     } catch (error) {
       return fromError(error)
     }
@@ -262,7 +268,9 @@ export function registerIpcHandlers(): void {
       const input = OpenVaultSchema.parse(raw)
       const sharedId = queueAccessFile(input.filePath)
       if (sharedId) return { ok: false, error: { code: 'SHARED_FILE', message: sharedId } }
-      return ok(await service.openVerifiedVault(input))
+      const session = await service.openVerifiedVault(input)
+      trackDesktop('vault_opened')
+      return ok(session)
     } catch (error) {
       return fromError(error)
     }
@@ -343,6 +351,13 @@ export function registerIpcHandlers(): void {
     }
   })
 
+  ipcMain.handle(IpcChannels.people.archived, async () => {
+    try { return ok(service.listArchivedPeople()) } catch (error) { return fromError(error) }
+  })
+  ipcMain.handle(IpcChannels.people.restore, async (_event, raw) => {
+    try { return ok(service.restorePerson(PersonIdSchema.parse(raw).id)) } catch (error) { return fromError(error) }
+  })
+
   ipcMain.handle(IpcChannels.people.get, async (_event, raw) => {
     try {
       const { id } = PersonIdSchema.parse(typeof raw === 'string' ? { id: raw } : raw)
@@ -355,7 +370,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.people.create, async (_event, raw) => {
     try {
       const input = CreatePersonSchema.parse(raw)
-      return ok(service.createPerson(input))
+      const record = service.createPerson(input)
+      trackDesktop('record_saved', { record_kind: 'person', operation: 'create' })
+      return ok(record)
     } catch (error) {
       return fromError(error)
     }
@@ -364,7 +381,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.people.update, async (_event, raw) => {
     try {
       const input = UpdatePersonSchema.parse(raw)
-      return ok(service.updatePerson(input))
+      const record = service.updatePerson(input)
+      trackDesktop('record_saved', { record_kind: 'person', operation: 'update' })
+      return ok(record)
     } catch (error) {
       return fromError(error)
     }
@@ -398,7 +417,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IpcChannels.contacts.create, async (_event, raw) => {
     try {
-      return ok(service.createContact(CreateContactSchema.parse(raw)))
+      const record = service.createContact(CreateContactSchema.parse(raw))
+      trackDesktop('record_saved', { record_kind: 'contact', operation: 'create' })
+      return ok(record)
     } catch (error) {
       return fromError(error)
     }
@@ -406,7 +427,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IpcChannels.contacts.update, async (_event, raw) => {
     try {
-      return ok(service.updateContact(UpdateContactSchema.parse(raw)))
+      const record = service.updateContact(UpdateContactSchema.parse(raw))
+      trackDesktop('record_saved', { record_kind: 'contact', operation: 'update' })
+      return ok(record)
     } catch (error) {
       return fromError(error)
     }
@@ -440,7 +463,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IpcChannels.accounts.create, async (_event, raw) => {
     try {
-      return ok(service.createAccount(CreateAccountSchema.parse(raw)))
+      const record = service.createAccount(CreateAccountSchema.parse(raw))
+      trackDesktop('record_saved', { record_kind: 'financial_account', operation: 'create' })
+      return ok(record)
     } catch (error) {
       return fromError(error)
     }
@@ -448,7 +473,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IpcChannels.accounts.update, async (_event, raw) => {
     try {
-      return ok(service.updateAccount(UpdateAccountSchema.parse(raw)))
+      const record = service.updateAccount(UpdateAccountSchema.parse(raw))
+      trackDesktop('record_saved', { record_kind: 'financial_account', operation: 'update' })
+      return ok(record)
     } catch (error) {
       return fromError(error)
     }
@@ -482,7 +509,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IpcChannels.digital.create, async (_event, raw) => {
     try {
-      return ok(service.createDigitalAccount(CreateDigitalAccountSchema.parse(raw)))
+      const record = service.createDigitalAccount(CreateDigitalAccountSchema.parse(raw))
+      trackDesktop('record_saved', { record_kind: 'digital_account', operation: 'create' })
+      return ok(record)
     } catch (error) {
       return fromError(error)
     }
@@ -508,7 +537,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IpcChannels.entries.create, async (_event, raw) => {
     try {
-      return ok(service.createEntry(CreateVaultEntrySchema.parse(raw)))
+      const record = service.createEntry(CreateVaultEntrySchema.parse(raw))
+      trackDesktop('record_saved', { record_kind: 'entry', operation: 'create' })
+      return ok(record)
     } catch (error) {
       return fromError(error)
     }
@@ -516,7 +547,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IpcChannels.entries.update, async (_event, raw) => {
     try {
-      return ok(service.updateEntry(UpdateVaultEntrySchema.parse(raw)))
+      const record = service.updateEntry(UpdateVaultEntrySchema.parse(raw))
+      trackDesktop('record_saved', { record_kind: 'entry', operation: 'update' })
+      return ok(record)
     } catch (error) {
       return fromError(error)
     }

@@ -74,6 +74,7 @@ describe('vault entries across sections', () => {
     expect(exported.path).toBe(reportPath)
     const html = readFileSync(reportPath, 'utf8')
     expect(html).toContain('Last Will')
+    expect(html).toContain('Taylor Morgan')
     expect(html).toContain('<h2>Contacts</h2>')
     expect(html).not.toContain('Important Contacts')
     expect(html).not.toContain('123456789')

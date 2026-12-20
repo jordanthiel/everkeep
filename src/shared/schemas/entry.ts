@@ -23,6 +23,7 @@ export const VaultSectionIdSchema = z.enum([
 const FieldsSchema = z.record(z.string(), z.string())
 
 export const CreateVaultEntrySchema = z.object({
+  attachmentPath: z.string().min(1).optional(),
   login: RecordLoginSchema.nullable().optional(),
   section: VaultSectionIdSchema,
   kind: z.string().max(100).nullable().optional(),

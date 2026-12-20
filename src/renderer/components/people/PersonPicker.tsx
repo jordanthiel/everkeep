@@ -7,7 +7,6 @@ import { Button } from '@renderer/components/ui/Button'
 import { Input } from '@renderer/components/ui/Input'
 import { Label } from '@renderer/components/ui/Label'
 import { getEverkeepApi, unwrap } from '@renderer/lib/api'
-import { ensurePersonRoles } from '@renderer/lib/people'
 import { useVaultStore } from '@renderer/state/vaultStore'
 import { formatPersonIds, parsePersonIds } from '@shared/people'
 import {
@@ -23,7 +22,6 @@ export function PersonPicker({
   people,
   value,
   onChange,
-  assignRole,
   multi = false,
   placeholder = 'Type a name…'
 }: {
@@ -31,7 +29,6 @@ export function PersonPicker({
   people: Person[]
   value: string
   onChange: (next: string) => void
-  assignRole?: PersonRole
   multi?: boolean
   placeholder?: string
 }) {
@@ -42,9 +39,9 @@ export function PersonPicker({
   const [open, setOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [draftName, setDraftName] = useState('')
-  const [draftRelationship, setDraftRelationship] = useState<PersonRelationship>('other')
+  const [draftRelationship, setDraftRelationship] = useState<PersonRelationship>('')
   const [draftPhone, setDraftPhone] = useState('')
-  const [draftRoles, setDraftRoles] = useState<PersonRole[]>(assignRole ? [assignRole] : [])
+  const [draftRoles, setDraftRoles] = useState<PersonRole[]>([])
   const [error, setError] = useState<string | null>(null)
 
   const selectedIds = parsePersonIds(value)
@@ -64,20 +61,11 @@ export function PersonPicker({
     query.trim().length > 0 &&
     !people.some((person) => person.fullName.toLowerCase() === query.trim().toLowerCase())
 
-  async function selectPerson(person: Person) {
+  function selectPerson(person: Person) {
     const nextIds = multi ? [...selectedIds, person.id] : [person.id]
     onChange(formatPersonIds(nextIds))
     setQuery('')
     setOpen(false)
-    if (assignRole) {
-      try {
-        await ensurePersonRoles(person.id, [assignRole], people)
-        await queryClient.invalidateQueries({ queryKey: ['people'] })
-        await queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      } catch {
-        // Selection still works even if the role update fails.
-      }
-    }
   }
 
   function removePerson(personId: string) {
@@ -86,9 +74,9 @@ export function PersonPicker({
 
   function startCreate(name: string) {
     setDraftName(name.trim())
-    setDraftRelationship('other')
+    setDraftRelationship('')
     setDraftPhone('')
-    setDraftRoles(assignRole ? [assignRole] : [])
+    setDraftRoles([])
     setError(null)
     setCreating(true)
     setOpen(false)
@@ -104,7 +92,7 @@ export function PersonPicker({
       const created = await unwrap(
         getEverkeepApi().people.create({
           fullName: draftName.trim(),
-          relationship: draftRelationship,
+          relationship: draftRelationship || null,
           phone: draftPhone.trim() || null,
           roles: draftRoles
         })
@@ -167,7 +155,7 @@ export function PersonPicker({
               type="button"
               className="flex w-full flex-col items-start px-3 py-2 text-left text-sm hover:bg-warm-100"
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => void selectPerson(person)}
+              onClick={() => selectPerson(person)}
             >
               <span className="text-charcoal-900">{person.fullName}</span>
               {person.roles.length > 0 && (

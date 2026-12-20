@@ -19,7 +19,7 @@ export function JourneyOverview({ reviewing = false }: { reviewing?: boolean }) 
       <h2 className="mt-3 max-w-xl font-display text-3xl">{started ? 'Let’s pick up where you left off.' : 'We’ll help you build your plan, step by step.'}</h2>
       <p className="mt-4 max-w-xl leading-relaxed text-ivory-200">We’ll explain each section, guide you through the topics that matter to you, then help you prepare a useful plan for your family.</p>
       <Button size="lg" className="mt-6 bg-ivory-50 text-forest-700 hover:bg-white" onClick={() => navigate(nextSectionHome(statuses))}>{!started ? 'Let’s get started' : considered === JOURNEY_STEPS.length ? 'Review & share my plan' : 'Continue my plan'}</Button>
-      <p className="mt-5 text-xs text-ivory-200">{considered} of {JOURNEY_STEPS.length} topics complete{followups ? ` · ${followups} to revisit` : ''}. Skipped topics remain open until you finish them. Your progress stays on this device.</p>
+      <p className="mt-5 text-xs text-ivory-200">{considered} of {JOURNEY_STEPS.length} topics complete{followups ? ` · ${followups} to revisit` : ''}. Skipped topics remain open until you finish them. {document.documentElement.dataset.platform === 'web' ? 'Your progress is saved with this vault.' : 'Your progress stays on this device.'}</p>
     </div>}
     <div><h2 className="mb-4 font-display text-2xl">{reviewing ? 'Check each section' : 'Your plan, in five sections'}</h2>
       <div className="space-y-3">{JOURNEY_GROUPS.map((group,index) => {

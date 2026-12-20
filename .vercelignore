@@ -24,3 +24,17 @@ website/.vercel/**
 **/.env
 **/.env.*
 **/*.local
+
+!src/renderer
+!src/renderer/**
+!src/preload
+!src/preload/index.d.ts
+!src/main
+!src/main/database
+!src/main/database/**
+!src/main/repositories
+!src/main/repositories/**
+!src/main/services
+!src/main/services/*.ts
+!src/main/security
+!src/main/security/EncryptionService.ts

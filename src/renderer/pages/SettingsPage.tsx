@@ -42,7 +42,7 @@ export function SettingsPage() {
     setMessage(null)
     try {
       const path = await getEverkeepApi().sharing.saveCopy()
-      if (path) setMessage(`Everkeep file saved at ${path}. Your original file remains open.`)
+      if (path) setMessage(`Personal copy saved at ${path}. Your original file remains open.`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save the file.')
     }
@@ -153,7 +153,7 @@ export function SettingsPage() {
           )}
           <div className="mt-5 flex flex-wrap gap-3">
             <Button variant="secondary" onClick={() => void handleSaveCopy()} disabled={!session}>
-              Save an Everkeep file
+              Save a personal copy
             </Button>
             {session?.metadata.isPasswordProtected && (
               <Button variant="secondary" onClick={() => void handleLock()}>
@@ -164,8 +164,8 @@ export function SettingsPage() {
               Close Vault
             </Button>
           </div>
-          {message && <p className="mt-3 text-sm text-forest-700">{message}</p>}
-          {error && <p className="mt-3 text-sm text-red-800">{error}</p>}
+          {message && <p role="status" className="mt-3 break-all text-sm text-forest-700">{message}</p>}
+          {error && <p role="alert" className="mt-3 text-sm text-red-800">{error}</p>}
         </section>
 
         {session && !session.metadata.isPasswordProtected && (

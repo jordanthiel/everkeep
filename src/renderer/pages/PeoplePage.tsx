@@ -1,10 +1,12 @@
+import { ConfirmDialog } from '@renderer/components/ui/ConfirmDialog'
 import { CustomRole } from '@renderer/components/people/CustomRole'
 import { CustomSelect } from '@renderer/components/ui/CustomSelect'
 import { useJourneyStore } from '@renderer/state/journeyStore'
 import { TOPIC_CONTENT } from '@shared/sections/topicContent'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { ContactEmailSchema } from '@shared/schemas/person'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Save } from 'lucide-react'
 import { RecordPage } from '@renderer/components/records/RecordPage'
 import { useRecordEditor } from '@renderer/hooks/useRecordEditor'
@@ -15,8 +17,7 @@ import { Label } from '@renderer/components/ui/Label'
 import { getEverkeepApi, unwrap } from '@renderer/lib/api'
 import { useVaultStore } from '@renderer/state/vaultStore'
 import { parsePersonIds } from '@shared/people'
-import { kindLabelFor } from '@shared/sections/definitions'
-import { getSectionDefinition } from '@shared/sections/definitions'
+import { kindLabelFor, getSectionDefinition } from '@shared/sections/definitions'
 import {
   PERSON_RELATIONSHIP_OPTIONS,
   PERSON_ROLE_OPTIONS,
@@ -35,7 +36,7 @@ const IDENTITY_SHORTCUTS = [
 function emptyForm() {
   return {
     fullName: '',
-    relationship: 'spouse' as PersonRelationship,
+    relationship: '' as PersonRelationship,
     dateOfBirth: '',
     phone: '',
     email: '',
@@ -46,6 +47,8 @@ function emptyForm() {
 
 export function PeoplePage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const identityId = location.state?.identityId
   const queryClient = useQueryClient()
   const setSaveStatus = useVaultStore((s) => s.setSaveStatus)
   const [form, setForm] = useState(emptyForm)
@@ -53,6 +56,41 @@ export function PeoplePage() {
   const openEditor = editor.open
   const [editingId, setEditingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [archive, setArchive] = useState<{ person: Person; description: string } | null>(null)
+  const archived = useQuery({ queryKey: ['people', 'archived'], queryFn: () => unwrap(getEverkeepApi().people.archived()) })
+  const archiveCheck = useMutation({
+    mutationFn: async (person: Person) => {
+      const api = getEverkeepApi()
+      const [ids, draft, plan, accounts] = await Promise.all([
+        unwrap(api.entries.list('identity')), unwrap(api.vault.getPacketDraft()), unwrap(api.vault.getHandoff()), unwrap(api.accounts.list())
+      ])
+      const links = ids.filter(item => parsePersonIds(item.fields.personId).includes(person.id)).map(item => item.title)
+      const financial = accounts.filter(a => a.ownerPersonIds.includes(person.id) || a.beneficiaries.some(b => b.personId === person.id))
+      const references = [
+        links.length && 'IDs: ' + links.join(', '),
+        financial.length && 'Accounts: ' + financial.map(a => a.accountName || a.institution).join(', '),
+        draft?.recipientMode === 'contact' && draft.recipientContactId === person.id && 'Packet recipient',
+        draft?.selection.people.includes(person.id) && 'Selected packet contact',
+        draft?.introduction.helpers.some(h => h.personId === person.id) && 'Packet helper',
+        [plan.primaryContactId, plan.alternateContactId].includes(person.id) && 'Default packet helper'
+      ].filter(Boolean)
+      return { person, description: (references.length ? 'Linked information will need review. ' + references.join(' · ') + '. ' : '') +
+        'This hides the contact. You can restore them from Archived contacts. Previously exported files stay unchanged.' }
+    },
+    onSuccess: setArchive,
+    onError: () => editor.setMessage('Unable to check linked records. Please retry before archiving.')
+  })
+  const changeArchive = useMutation({
+    mutationFn: async ({ person, restore }: { person: Person; restore: boolean }) => {
+      if (restore) await unwrap(getEverkeepApi().people.restore(person.id))
+      else await unwrap(getEverkeepApi().people.archive(person.id))
+    },
+    onSuccess: async (_, { person, restore }) => {
+      await Promise.all(['people', 'dashboard', 'accounts', 'review', 'export-catalog', 'packet-fingerprint'].map(key => queryClient.invalidateQueries({ queryKey: [key] })))
+      editor.setMessage(person.fullName + (restore ? ' restored.' : ' archived. Restore them below in Archived contacts.'))
+    },
+    onError: err => editor.setMessage(err.message)
+  })
   const identityDef = getSectionDefinition('identity')
 
   const peopleQuery = useQuery({
@@ -65,6 +103,17 @@ export function PeoplePage() {
     queryFn: () => unwrap(getEverkeepApi().entries.list('identity'))
   })
 
+  useEffect(() => {
+    if (!identityId || !peopleQuery.isSuccess || !identityQuery.isSuccess) return
+    const target = document.getElementById('contact-id-' + identityId)
+    if (!target) return
+    requestAnimationFrame(() => {
+      target.focus({ preventScroll: true })
+      target.scrollIntoView({ block: 'center' })
+    })
+    navigate(location.pathname, { replace: true, state: null })
+  }, [identityId, peopleQuery.isSuccess, identityQuery.isSuccess, location.pathname, navigate])
+
   function resetForm() {
     setForm(emptyForm())
     setEditingId(null)
@@ -75,7 +124,7 @@ export function PeoplePage() {
     setEditingId(person.id)
     const initial = {
       fullName: person.fullName,
-      relationship: person.relationship ?? 'spouse',
+      relationship: person.relationship ?? '',
       dateOfBirth: person.dateOfBirth ?? '',
       phone: person.phone ?? '',
       email: person.email ?? '',
@@ -89,9 +138,10 @@ export function PeoplePage() {
 
   const saveMutation = useMutation({
     mutationFn: () => {
+      if (!ContactEmailSchema.safeParse(form.email.trim()).success) throw new Error('Enter a valid email address or leave it blank.')
       const payload = {
         fullName: form.fullName.trim(),
-        relationship: form.relationship,
+        relationship: form.relationship || null,
         dateOfBirth: form.dateOfBirth || null,
         phone: form.phone.trim() || null,
         email: form.email.trim() || null,
@@ -141,6 +191,7 @@ export function PeoplePage() {
   }
 
   return (
+    <>
     <RecordPage title="Contacts" description="Keep the people your family can turn to in one place."
       collection={TOPIC_CONTENT.people.collection} noun={'contact'} empty={TOPIC_CONTENT.people.empty}
       count={peopleQuery.data?.length ?? 0} loading={peopleQuery.isPending} failed={peopleQuery.isError} retry={() => void peopleQuery.refetch()}
@@ -307,16 +358,14 @@ export function PeoplePage() {
                         {ids.map((entry) => (
                           <li key={entry.id}>
                             <button
+                              id={`contact-id-${entry.id}`}
                               type="button"
                               className="text-left text-forest-700 underline-offset-2 hover:underline"
                               onClick={() =>
                                 navigate(`/identity?edit=${entry.id}&returnTo=people`)
                               }
                             >
-                              {kindLabelFor(identityDef, entry.kind) || entry.title}
-                              {entry.title && entry.title !== kindLabelFor(identityDef, entry.kind)
-                                ? ` — ${entry.title}`
-                                : ''}
+                              {entry.title || kindLabelFor(identityDef, entry.kind)}
                             </button>
                           </li>
                         ))}
@@ -340,14 +389,7 @@ export function PeoplePage() {
                 </div>
                 <RecordActions
                   onEdit={() => startEdit(person)}
-                  onArchive={() =>
-                    void unwrap(getEverkeepApi().people.archive(person.id)).then(async () => {
-                      if (editingId === person.id) resetForm()
-                      await queryClient.invalidateQueries({ queryKey: ['people'] })
-                      await queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-                      await queryClient.invalidateQueries({ queryKey: ['review'] })
-                    })
-                  }
+                  onArchive={() => { if (!archiveCheck.isPending && !changeArchive.isPending) archiveCheck.mutate(person) }}
                 />
               </div>
             </article>
@@ -357,5 +399,17 @@ export function PeoplePage() {
 
       </div>
     </RecordPage>
+    {!editor.isOpen && Boolean(archived.data?.length) && <details className="mt-5 rounded-xl border border-warm-200 p-4">
+      <summary className="cursor-pointer font-medium">Archived contacts ({archived.data?.length})</summary>
+      {archived.data?.map(person => <div key={person.id} className="mt-3 flex items-center justify-between gap-3">
+        <span>{person.fullName}</span>
+        <Button size="sm" variant="secondary" disabled={changeArchive.isPending} onClick={() => changeArchive.mutate({ person, restore: true })}>Restore</Button>
+      </div>)}
+    </details>}
+    {archived.isError && <Button variant="ghost" onClick={() => void archived.refetch()}>Retry loading archived contacts</Button>}
+    {archive && <ConfirmDialog open title={'Archive ' + archive.person.fullName + '?'} description={archive.description}
+      confirmLabel="Archive contact" cancelLabel="Cancel" onCancel={() => setArchive(null)}
+      onConfirm={() => { changeArchive.mutate({ person: archive.person, restore: false }); setArchive(null) }} />}
+    </>
   )
 }

@@ -8,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction
@@ -71,6 +72,7 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
   const [editingId, setEditingId] = useState<string | null>(null)
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
   const [error, setError] = useState<string | null>(null)
+  const saveButton = useRef<HTMLButtonElement>(null)
   const [paywallOpen, setPaywallOpen] = useState(false)
 
   const entriesQuery = useQuery({
@@ -143,6 +145,8 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
     setSearchParams({}, { replace: true })
   }, [searchParams, entriesQuery.data, entriesQuery.isSuccess, setSearchParams, startEdit, sectionId, def.kinds, openEditor, setRecordMessage])
 
+  const [returnPending, setReturnPending] = useState(false)
+
   function resetForm() {
     setForm(emptyForm(sectionId))
     setEditingId(null)
@@ -199,16 +203,11 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
         )
       }
 
-      const created = await unwrap(
-        getEverkeepApi().entries.create({
-          section: sectionId,
-          ...payload
-        })
-      )
-      if (form.pendingFile) {
-        await unwrap(getEverkeepApi().attachments.attach(created.id, form.pendingFile.path))
-      }
-      return created
+      return unwrap(getEverkeepApi().entries.create({
+        section: sectionId,
+        ...payload,
+        attachmentPath: form.pendingFile?.path
+      }))
     },
     onMutate: () => {
       setError(null)
@@ -227,7 +226,7 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
       resetForm()
       setSaveStatus('saved')
       editor.saved(saved.id)
-      if (returnTo) navigate(returnTo)
+      if (returnTo) setReturnPending(true)
       window.setTimeout(() => setSaveStatus('idle'), 1500)
     },
     onError: (err) => {
@@ -240,6 +239,13 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
       setError(err instanceof Error ? err.message : 'Unable to save.')
     }
   })
+
+  // Let the route blocker see the closed editor before returning to the contact.
+  useEffect(() => {
+    if (returnPending && returnTo && !editor.isOpen && !saveMutation.isPending) {
+      navigate(returnTo, { replace: true, state: { identityId: editor.savedId } })
+    }
+  }, [returnPending, returnTo, editor.isOpen, editor.savedId, saveMutation.isPending, navigate])
 
   async function choosePendingFile() {
     setError(null)
@@ -305,13 +311,13 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
   return (
     <>
     <RecordPage title={def.title} description={def.description.split(/(?<=[.!?])\s/)[0]}
-      collection={TOPIC_CONTENT[sectionId].collection} noun={TOPIC_CONTENT[sectionId].noun} empty={TOPIC_CONTENT[sectionId].empty}
+      collection={TOPIC_CONTENT[sectionId].collection} noun={TOPIC_CONTENT[sectionId].noun} empty={sectionId === 'identity' && people.length ? 'Choose a saved contact and add their passport, license or other ID.' : TOPIC_CONTENT[sectionId].empty}
       count={entriesQuery.data?.length ?? 0} loading={entriesQuery.isPending} failed={entriesQuery.isError} retry={() => void entriesQuery.refetch()}
       editor={editor} saving={saveMutation.isPending}
       onAdd={() => { resetForm(); openEditor(emptyForm(sectionId)) }}
-      onCancel={() => { resetForm(); editor.close(); if (returnTo) navigate(returnTo) }}
+      onCancel={() => { resetForm(); editor.close(); if (returnTo) setReturnPending(true) }}
       saveAction={<div className="md:col-span-2">
-          <Button disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
+          <Button ref={saveButton} disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
             <Save className="h-4 w-4" />
             {saveMutation.isPending ? 'Saving…' : `Save ${content.noun}`}
           </Button>
@@ -320,7 +326,7 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
       form={<>{sectionId === 'digital' && <p className="mb-4 text-sm text-warm-500">Use the provider’s setup tools: <a className="text-forest-700 underline" href="https://support.apple.com/en-us/102631" target="_blank" rel="noreferrer">Apple Legacy Contact</a> or <a className="text-forest-700 underline" href="https://support.google.com/accounts/answer/3036546?hl=en" target="_blank" rel="noreferrer">Google Inactive Account Manager</a>. Apple legacy access does not include Keychain passwords or passkeys.</p>}
       {def.disclaimer && (
         <div className="mb-6 rounded-xl border border-brass-400/30 bg-brass-400/5 px-5 py-4 text-sm text-charcoal-800">
-          {def.disclaimer}
+          {sectionId === 'documents' && document.documentElement.dataset.platform === 'web' ? 'Uploaded files are encrypted and saved online with your vault. You choose who can access them.' : def.disclaimer}
         </div>
       )}
       <div
@@ -376,7 +382,6 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
                   people={people}
                   value={value}
                   multi={field.multi}
-                  assignRole={field.assignRole}
                   placeholder="Type a name to pick or add…"
                   onChange={(next) => onPersonFieldChange(field.key, next)}
                 />
@@ -438,7 +443,7 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
 
         {def.showAttachments && !editingId && (
           <div className="md:col-span-2">
-            <Label>File to attach</Label>
+            <Label>File to attach (up to {document.documentElement.dataset.platform === 'web' ? 10 : 50} MB)</Label>
             {form.pendingFile ? (
               <div className="mt-1.5 flex items-center justify-between gap-3 rounded-md border border-forest-600/20 bg-forest-700/5 px-3 py-2">
                 <div className="min-w-0">
@@ -530,7 +535,7 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
 
       </div>
     </RecordPage>
-    <PaywallSheet open={paywallOpen} onClose={() => setPaywallOpen(false)} />
+    <PaywallSheet returnFocus={saveButton} open={paywallOpen} onClose={() => { setPaywallOpen(false); setSaveStatus('idle') }} />
     </>
   )
 }

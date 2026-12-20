@@ -36,6 +36,7 @@ export const IpcChannels = {
     getHandoff: 'vault:getHandoff',
     updateHandoff: 'vault:updateHandoff',
     getExportCatalog: 'vault:getExportCatalog',
+    reportFingerprint: 'vault:reportFingerprint',
     previewReport: 'vault:previewReport',
     verifyBackup: 'vault:verifyBackup',
     restoreBackup: 'vault:restoreBackup',
@@ -60,6 +61,8 @@ export const IpcChannels = {
   },
   people: {
     list: 'people:list',
+    archived: 'people:archived',
+    restore: 'people:restore',
     get: 'people:get',
     create: 'people:create',
     update: 'people:update',
@@ -154,7 +157,8 @@ export interface EverkeepApi {
     getHandoff: () => Promise<IpcResult<FamilyHandoff>>
     updateHandoff: (input: HandoffInput) => Promise<IpcResult<FamilyHandoff>>
     getExportCatalog: () => Promise<IpcResult<ExportCatalog>>
-    previewReport: (input: ExportOptions) => Promise<IpcResult<{ html: string; token: string }>>
+    reportFingerprint: (input: ExportOptions) => Promise<IpcResult<string>>
+    previewReport: (input: ExportOptions) => Promise<IpcResult<{ html: string; token: string; fingerprint: string }>>
     verifyBackup: (input: { backupPath: string; password?: string }) => Promise<IpcResult<BackupCheck>>
     restoreBackup: (input: { backupPath: string; destinationPath: string; password?: string }) => Promise<IpcResult<VaultSession>>
     pickRestorePath: () => Promise<IpcResult<string | null>>
@@ -179,6 +183,8 @@ export interface EverkeepApi {
   }
   people: {
     list: () => Promise<IpcResult<Person[]>>
+    archived: () => Promise<IpcResult<Person[]>>
+    restore: (id: string) => Promise<IpcResult<{ restored: boolean }>>
     get: (id: string) => Promise<IpcResult<Person | null>>
     create: (input: CreatePersonInput) => Promise<IpcResult<Person>>
     update: (input: UpdatePersonInput) => Promise<IpcResult<Person>>

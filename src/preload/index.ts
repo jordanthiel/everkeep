@@ -24,6 +24,8 @@ import type { AppUpdateStatus } from '../shared/types/appUpdate'
 
 const api: EverkeepApi = {
   sharing: {
+    recoveryKey: () => ipcRenderer.invoke('sharing:recoveryKey'),
+    upgradeEncryption: id => ipcRenderer.invoke('sharing:upgradeEncryption',id),
     takeOpenFile: () => ipcRenderer.invoke('sharing:takeOpenFile'),
     registerFile: () => ipcRenderer.invoke('sharing:registerFile'),
     saveSharedFile: () => ipcRenderer.invoke('sharing:saveSharedFile'),
@@ -88,6 +90,7 @@ const api: EverkeepApi = {
     getHandoff: () => ipcRenderer.invoke(IpcChannels.vault.getHandoff),
     updateHandoff: (input: HandoffInput) => ipcRenderer.invoke(IpcChannels.vault.updateHandoff, input),
     getExportCatalog: () => ipcRenderer.invoke(IpcChannels.vault.getExportCatalog),
+    reportFingerprint: (input: ExportOptions) => ipcRenderer.invoke(IpcChannels.vault.reportFingerprint, input),
     previewReport: (input: ExportOptions) => ipcRenderer.invoke(IpcChannels.vault.previewReport, input),
     verifyBackup: (input) => ipcRenderer.invoke(IpcChannels.vault.verifyBackup, input),
     restoreBackup: (input) => ipcRenderer.invoke(IpcChannels.vault.restoreBackup, input),
@@ -117,6 +120,8 @@ const api: EverkeepApi = {
   },
   people: {
     list: () => ipcRenderer.invoke(IpcChannels.people.list),
+    archived: () => ipcRenderer.invoke(IpcChannels.people.archived),
+    restore: (id: string) => ipcRenderer.invoke(IpcChannels.people.restore, { id }),
     get: (id: string) => ipcRenderer.invoke(IpcChannels.people.get, { id }),
     create: (input: CreatePersonInput) => ipcRenderer.invoke(IpcChannels.people.create, input),
     update: (input: UpdatePersonInput) => ipcRenderer.invoke(IpcChannels.people.update, input),

@@ -3,14 +3,13 @@ import { isBackupPath, backupRestorePath } from '@shared/backupFiles'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FolderOpen, Plus } from 'lucide-react'
-import { EverkeepMark } from '@renderer/components/brand/EverkeepMark'
+import { WelcomeLayout } from '@renderer/components/layout/WelcomeLayout'
 import { Button } from '@renderer/components/ui/Button'
 import { Input } from '@renderer/components/ui/Input'
 import { Label } from '@renderer/components/ui/Label'
 import { ApiError, getEverkeepApi, unwrap } from '@renderer/lib/api'
 import { useVaultStore } from '@renderer/state/vaultStore'
 import type { RecentVault } from '@shared/types/vault'
-import { LEGAL_DISCLAIMER } from '@shared/constants'
 
 export function WelcomePage() {
   const navigate = useNavigate()
@@ -79,25 +78,7 @@ export function WelcomePage() {
   }
 
   return (
-    <div className="relative flex min-h-full items-center justify-center px-6 py-16">
-      <div className="absolute inset-0 overflow-hidden">
-        <div className="absolute -left-24 top-10 h-72 w-72 rounded-full bg-brass-400/10 blur-3xl" />
-        <div className="absolute bottom-0 right-0 h-96 w-96 rounded-full bg-forest-600/10 blur-3xl" />
-      </div>
-
-      <div className="relative w-full max-w-xl">
-        <EverkeepMark size="lg" className="mb-10 justify-center" />
-
-        <div className="text-center">
-          <h1 className="font-display text-4xl font-medium leading-tight tracking-tight text-charcoal-900 sm:text-5xl">
-            Everything they’ll need, when they need it.
-          </h1>
-          <p className="mx-auto mt-5 max-w-md text-lg leading-relaxed text-warm-500">
-            Organize the important information your family would need if you couldn’t be there to
-            explain it.
-          </p>
-        </div>
-
+    <WelcomeLayout>
         <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:justify-center">
           <Button size="lg" onClick={() => navigate('/create-vault')}>
             <Plus className="h-4 w-4" />
@@ -188,10 +169,6 @@ export function WelcomePage() {
 
         <Button variant="secondary" className="mt-6" onClick={() => navigate('/shared')}>Open a vault shared with me</Button>
         <Button variant="ghost" className="mt-6" onClick={() => navigate('/restore')}>Restore an Everkeep backup</Button>
-        <p className="mx-auto mt-12 max-w-lg text-center text-xs leading-relaxed text-warm-400">
-          {LEGAL_DISCLAIMER}
-        </p>
-      </div>
-    </div>
+    </WelcomeLayout>
   )
 }

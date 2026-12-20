@@ -6,7 +6,12 @@
     "src/preload/index.d.ts",
     "src/sharing/**/*",
     "sharing/main.tsx",
-    "supabase/functions/_shared/sharing/schema.ts"
+    "sharing/client.ts",
+    "sharing/browserDevice.ts",
+    "supabase/functions/_shared/sharing/envelope.ts",
+    "supabase/functions/_shared/sharing/plan.ts",
+    "supabase/functions/_shared/sharing/schema.ts",
+    "supabase/functions/_shared/sharing/webVault.ts"
   ],
   "compilerOptions": {
     "composite": true,

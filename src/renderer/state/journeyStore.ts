@@ -19,4 +19,8 @@ export const useJourneyStore = create<JourneyState>()(persist((set) => ({
   mark: (vaultId, stepId, status) => set((state) => ({
     vaults: { ...state.vaults, [vaultId]: { ...state.vaults[vaultId], [stepId]: status } }
   }))
-}), { name: 'everkeep-walkthrough-v1' }))
+}), { name: 'everkeep-walkthrough-v1',
+  // Online walkthrough choices are hydrated and saved with the encrypted owner plan.
+  ...(typeof document !== 'undefined' && document.documentElement.dataset.platform === 'web'
+    ? { storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } }
+    : {}) }))

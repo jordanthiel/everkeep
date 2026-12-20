@@ -1,4 +1,4 @@
-import { withTransaction, type VaultDatabase } from '../database/connection'
+import { withTransaction, type VaultDatabase } from '../database/transaction'
 import type { SharedSnapshot } from '../../shared/sharing'
 export interface SharingLink { storage?: 'file' | 'hosted'; ownerEmail?: string; serviceUrl: string; remoteId: string; ownerId: string; revision: number; base: SharedSnapshot; lastSyncedAt: string; uploaded?: string[] }
 export class SharingLinkRepository {

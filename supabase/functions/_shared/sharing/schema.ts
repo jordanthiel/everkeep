@@ -1,9 +1,9 @@
 import { z } from 'zod'
 
 export const SharedFieldSchema = z.object({ label: z.string().max(300), value: z.string().max(20000), editable: z.boolean(), required: z.boolean().optional(), sensitive: z.boolean().optional(), maxLength: z.number().int().min(1).max(20000).optional(), options: z.array(z.object({ value: z.string(), label: z.string() })).optional() })
-export const SharedAttachmentSchema = z.object({ id: z.string().uuid(), name: z.string().max(500), size: z.number().int().min(0).max(50 * 1024 * 1024 - 28), checksum: z.string().regex(/^[a-f0-9]{64}$/) })
+export const SharedAttachmentSchema = z.object({ id: z.string().uuid(), name: z.string().max(500), size: z.number().int().min(0).max(50 * 1024 * 1024 - 40), checksum: z.string().regex(/^[a-f0-9]{64}$/) })
 export const SharedRecordSchema = z.object({ id: z.string().uuid(), kind: z.enum(['people', 'accounts', 'entries', 'handoff']), section: z.string().max(80), title: z.string().max(300), fields: z.record(SharedFieldSchema), attachments: z.array(SharedAttachmentSchema).default([]), version: z.number().int().min(1), updatedBy: z.string().max(200).optional(), updatedAt: z.string().optional() })
-export const SharedSnapshotSchema = z.object({ name: z.string().min(1).max(200), records: z.array(SharedRecordSchema).max(10000) }).superRefine((snapshot, context) => {
+export const SharedSnapshotSchema = z.object({ origin: z.literal('web').optional(), name: z.string().min(1).max(200), records: z.array(SharedRecordSchema).max(10000) }).superRefine((snapshot, context) => {
   const keys = snapshot.records.map(record => record.id)
   if (new Set(keys).size !== keys.length) context.addIssue({ code: 'custom', message: 'Duplicate record IDs' })
 })
@@ -17,12 +17,14 @@ export type ShareScope = z.infer<typeof ShareScopeSchema>
 export type ShareGrant = z.infer<typeof GrantSchema>
 export type ShareInvitation = z.infer<typeof InvitationSchema>
 export interface SharingAccount { id: string; email: string }
-export interface SharedMembership extends ShareGrant { status: 'pending' | 'active' | 'revoked'; emailStatus: 'pending' | 'sent' | 'failed'; updatedAt: string }
-export interface SharedVaultSummary { id: string; name: string; role: 'owner' | 'viewer' | 'collaborator'; status: 'active' | 'pending'; updatedAt: string; storage?: 'file' | 'hosted' }
+export interface SharedMembership extends ShareGrant { encryption?: 'waiting' | 'approve' | 'ready'; status: 'pending' | 'active' | 'revoked'; emailStatus: 'pending' | 'sent' | 'failed'; updatedAt: string }
+export interface SharedVaultSummary { encrypted?: boolean; id: string; name: string; role: 'owner' | 'viewer' | 'collaborator'; status: 'active' | 'pending'; updatedAt: string; storage?: 'file' | 'hosted' }
 export interface SharedVaultView extends SharedSnapshot { storage?: 'file' | 'hosted'; id: string; revision: number; role: 'owner' | 'viewer' | 'collaborator'; scope: ShareScope; updatedAt: string }
 export interface RecordEdit { baseVersion: number; values: Record<string, string> }
 export interface SharingStatus { configured: boolean; url: string; account: SharingAccount | null; local: { filePath: string; sharedId: string | null; ownsShared?: boolean; storage?: 'file' | 'hosted'; ownerEmail?: string; lastSyncedAt: string | null; state: 'local' | 'synced' | 'syncing' | 'offline' | 'conflict'; error: string | null } | null }
 export interface SharingClient {
+  upgradeEncryption?(id: string): Promise<void>
+  recoveryKey?(): Promise<void>
   fileAccess?(id: string, packageId: string): Promise<FileAccess>
   status(): Promise<SharingStatus>
   requestCode(email: string): Promise<{ challengeId: string }>

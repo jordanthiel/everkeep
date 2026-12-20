@@ -3,10 +3,7 @@ import { SharingLinkRepository, type SharingLink } from '../repositories/Sharing
 import type { SharedSnapshot } from '../../shared/sharing'
 import { PacketDraftRepository } from '../repositories/PacketDraftRepository'
 import type { PacketDraft } from '../../shared/types/packet'
-import { RecordLoginRepository } from '../repositories/RecordLoginRepository'
-import { RecordLoginSchema } from '../../shared/schemas/recordLogin'
-import type { RecordLoginInput } from '../../shared/types/recordLogin'
-import { chmodSync, rmSync, copyFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync, readFileSync, writeFileSync } from 'fs'
+import { chmodSync, rmSync, copyFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, readFileSync, writeFileSync } from 'fs'
 import JSZip from 'jszip'
 import { HandoffRepository } from '../repositories/HandoffRepository'
 import type { HandoffInput, BackupCheck } from '../../shared/types/handoff'
@@ -89,15 +86,8 @@ import type {
 } from '../../shared/types/entry'
 import type { Attachment } from '../../shared/types/attachment'
 
-export class VaultServiceError extends Error {
-  constructor(
-    message: string,
-    readonly code: string
-  ) {
-    super(message)
-    this.name = 'VaultServiceError'
-  }
-}
+import { VaultRecords, VaultServiceError } from './VaultRecords'
+export { VaultServiceError } from './VaultRecords'
 
 export interface VaultServiceOptions {
   recentStore?: RecentVaultsStore
@@ -113,7 +103,11 @@ export interface VaultServiceOptions {
 
 export class VaultService {
   private ownerSecretResolver: ((owner: OwnerProtection) => Promise<string>) | null = null
-  setOwnerSecretResolver(resolve: (owner: OwnerProtection) => Promise<string>) { this.ownerSecretResolver = resolve }
+  private ownerSession?: () => number
+  setOwnerSecretResolver(resolve: (owner: OwnerProtection) => Promise<string>, session?: () => number) {
+    this.ownerSecretResolver = resolve
+    this.ownerSession = session
+  }
 
   private async authorizeOwner(bytes: Buffer): Promise<{ password?: string; owner?: OwnerProtection }> {
     const owner = ownerProtection(bytes)
@@ -135,7 +129,7 @@ export class VaultService {
   private db: VaultDatabase | null = null
   private lockedSession: VaultSession | null = null
   private savedDigest: string | null = null
-  private reportPreview: { html: string; token: string } | null = null
+  private reportPreview: { html: string; token: string; fingerprint: string } | null = null
   private filePath: string | null = null
   private isLocked = false
   private encryptionKey: Buffer | null = null
@@ -532,6 +526,7 @@ export class VaultService {
     const file = zip.file('vault.everkeep')
     if (!file) throw new VaultServiceError('This backup does not contain a vault.', 'INVALID_BACKUP')
     let bytes = await file.async('nodebuffer')
+    const session = this.ownerSession?.()
     const authorization = await this.authorizeOwner(bytes)
     const password = authorization.password ?? input.password
     let key: Buffer | null = null
@@ -555,15 +550,32 @@ export class VaultService {
         staged.prepare('INSERT OR REPLACE INTO attachment_contents (attachment_id, content) VALUES (?, ?)').run(attachment.id, content)
         staged.prepare('UPDATE attachments SET storage_path = ? WHERE id = ?').run(`vault:${attachment.id}`, attachment.id)
       }
+      // Reading external attachments can yield to sign-out after the original authorization.
+      if (authorization.owner && session !== this.ownerSession?.()) {
+        throw new VaultServiceError('Your account changed. Verify your email again.', 'EMAIL_REQUIRED')
+      }
+      const repo = new VaultRepository(staged)
+      const owner = repo.getOwnerProtection()
+      if (!repo.getMetadata() || owner?.ownerId !== authorization.owner?.ownerId || owner?.vaultId !== authorization.owner?.vaultId) {
+        throw new VaultServiceError('This backup could not be verified.', 'INVALID_BACKUP')
+      }
       ensureParentDirectory(destination)
       if (existsSync(destination)) throw new VaultServiceError('A file already exists at the destination.', 'VAULT_EXISTS')
-      atomicWrite(destination, key ? encodeProtectedFile(staged.serialize(), key, material!, new VaultRepository(staged).getOwnerProtection()) : staged.serialize())
+      const restored = key ? encodeProtectedFile(staged.serialize(), key, material!, owner) : staged.serialize()
+      atomicWrite(destination, restored)
+      try {
+        // This synchronous open verifies the restored file using the same authorization.
+        return this.openVault({ filePath: destination, password }, authorization.owner)
+      } catch (error) {
+        // Leave any intervening edits alone, even if opening the restored copy failed.
+        if (existsSync(destination) && readFileSync(destination).equals(Buffer.from(restored))) unlinkSync(destination)
+        throw error
+      }
     } finally {
       if (staged) closeDatabase(staged)
       bytes.fill(0)
       this.encryption.clearKey(key)
     }
-    return this.openVerifiedVault({ filePath: destination, password: input.password })
   }
 
   getSharingSnapshot() { return new SharedVaultAdapter(this.requireOpenDb(), this.encryption, this.encryptionKey).snapshot() }
@@ -660,8 +672,19 @@ export class VaultService {
   }
 
   getExportCatalog() { return new ExportService(this.requireOpenDb(), this.encryption, this.encryptionKey).catalog() }
-  previewReport(input: ExportOptions): { html: string; token: string } {
-    this.reportPreview = { token: randomUUID(), html: new ExportService(this.requireOpenDb(), this.encryption, this.encryptionKey).buildHtml(this.getStatus().session!.metadata, { ...input, includeSensitive: this.isPaid() && input.includeSensitive }, !this.isPaid()) }
+  private renderReport(input: ExportOptions, prepared?: string) {
+    const service = new ExportService(this.requireOpenDb(), this.encryption, this.encryptionKey)
+    const paid = this.isPaid()
+    return service.buildHtml(this.getStatus().session!.metadata, { ...input, includeSensitive: paid && input.includeSensitive }, !paid, prepared)
+  }
+
+  reportFingerprint(input: ExportOptions) {
+    // Ignore only the generated timestamp. Include resolved helpers, account links and visible fields.
+    return createHash('sha256').update(this.renderReport(input, '')).digest('hex')
+  }
+
+  previewReport(input: ExportOptions) {
+    this.reportPreview = { token: randomUUID(), html: this.renderReport(input), fingerprint: this.reportFingerprint(input) }
     return this.reportPreview
   }
 
@@ -671,6 +694,14 @@ export class VaultService {
 
   listPeople(): Person[] {
     return this.personRepo().list()
+  }
+
+  listArchivedPeople(): Person[] {
+    return this.personRepo().list(true).filter(person => person.archivedAt)
+  }
+
+  restorePerson(id: string) {
+    return { restored: this.personRepo().restore(id) }
   }
 
   getPerson(id: string): Person | null {
@@ -713,35 +744,16 @@ export class VaultService {
     return this.contactRepo().markReviewed(id)
   }
 
-  listAccounts(): Account[] {
-    return this.accountRepo().list().map(account => ({...account, login:this.recordLogins().get('account',account.id)}))
+  private records() {
+    return new VaultRecords(this.requireOpenDb(), this.accountRepo(), this.entryRepo(), Boolean(this.encryptionKey),
+      () => this.assertCanCreateEntry(), path => AttachmentService.validateFile(path), (id, path) => this.attachFile(id, path))
   }
 
-  createAccount(input: CreateAccountInput): Account {
-    return withTransaction(this.requireOpenDb(), () => {
-      this.validateLogin(input.login)
-      const account = this.accountRepo().create(input)
-      this.recordLogins().save('account',account.id,input.login,() => this.assertCanCreateEntry())
-      return {...account,login:this.recordLogins().get('account',account.id)}
-    })
-  }
-
-  updateAccount(input: UpdateAccountInput): Account {
-    return withTransaction(this.requireOpenDb(), () => {
-      this.validateLogin(input.login)
-      const account = this.accountRepo().update(input)
-      this.recordLogins().save('account',account.id,input.login,() => this.assertCanCreateEntry())
-      return {...account,login:this.recordLogins().get('account',account.id)}
-    })
-  }
-
-  archiveAccount(id: string): { archived: boolean } {
-    return { archived: this.accountRepo().archive(id) }
-  }
-
-  markAccountReviewed(id: string): Account {
-    return this.accountRepo().markReviewed(id)
-  }
+  listAccounts(): Account[] { return this.records().listAccounts() }
+  createAccount(input: CreateAccountInput): Account { return this.records().createAccount(input) }
+  updateAccount(input: UpdateAccountInput): Account { return this.records().updateAccount(input) }
+  archiveAccount(id: string): { archived: boolean } { return this.records().archiveAccount(id) }
+  markAccountReviewed(id: string): Account { return this.records().markAccountReviewed(id) }
 
   listDigitalAccounts(): DigitalAccount[] {
     return this.digitalRepo().list()
@@ -755,53 +767,11 @@ export class VaultService {
     return { archived: this.digitalRepo().archive(id) }
   }
 
-  private recordLogins() { return new RecordLoginRepository(this.requireOpenDb(),this.entryRepo()) }
-  private withLogin(entry: VaultEntry): VaultEntry {
-    return entry.section === 'digital' ? {...entry,linkedRecords:this.recordLogins().references(entry.id)} : {...entry,login:this.recordLogins().get('entry',entry.id)}
-  }
-  private validateLogin(login: RecordLoginInput | null | undefined) {
-    if (!login) return
-    RecordLoginSchema.parse(login)
-    if (login.password && !this.encryptionKey) throw new VaultServiceError('Enable vault password protection in Settings before storing a login password.', 'PASSWORD_PROTECTION_REQUIRED')
-  }
-  private validateEntryLogin(section: VaultSectionId, login: RecordLoginInput | null | undefined, sensitive?: Record<string,string>) {
-    if (section === 'digital' && login) throw new Error('A digital account cannot have another login attached to it.')
-    this.validateLogin(login)
-    if (section === 'digital' && sensitive?.password && !this.encryptionKey) throw new VaultServiceError('Enable vault password protection in Settings before storing a login password.', 'PASSWORD_PROTECTION_REQUIRED')
-  }
-
-  listEntries(section: VaultSectionId): VaultEntry[] {
-    return this.entryRepo().list(section).map(entry => this.withLogin(entry))
-  }
-
-  createEntry(input: CreateVaultEntryInput): VaultEntry {
-    return withTransaction(this.requireOpenDb(), () => {
-      this.validateEntryLogin(input.section,input.login,input.sensitiveFields)
-      this.assertCanCreateEntry()
-      const entry = this.entryRepo().create(input)
-      this.recordLogins().save('entry',entry.id,input.login,() => this.assertCanCreateEntry())
-      return this.withLogin(entry)
-    })
-  }
-
-  updateEntry(input: UpdateVaultEntryInput): VaultEntry {
-    return withTransaction(this.requireOpenDb(), () => {
-      const current = this.entryRepo().getById(input.id)
-      if (!current) throw new Error('Entry not found')
-      this.validateEntryLogin(current.section,input.login,input.sensitiveFields)
-      const entry = this.entryRepo().update(input)
-      this.recordLogins().save('entry',entry.id,input.login,() => this.assertCanCreateEntry())
-      return this.withLogin(entry)
-    })
-  }
-
-  archiveEntry(id: string): { archived: boolean } {
-    return { archived: this.entryRepo().archive(id) }
-  }
-
-  markEntryReviewed(id: string): VaultEntry {
-    return this.entryRepo().markReviewed(id)
-  }
+  listEntries(section: VaultSectionId): VaultEntry[] { return this.records().listEntries(section) }
+  createEntry(input: CreateVaultEntryInput): VaultEntry { return this.records().createEntry(input) }
+  updateEntry(input: UpdateVaultEntryInput): VaultEntry { return this.records().updateEntry(input) }
+  archiveEntry(id: string): { archived: boolean } { return this.records().archiveEntry(id) }
+  markEntryReviewed(id: string): VaultEntry { return this.records().markEntryReviewed(id) }
 
   listAttachments(entryId: string): Attachment[] {
     return this.attachmentService().listForEntry(entryId)
@@ -986,21 +956,22 @@ export class VaultService {
       this.db.pragma('wal_checkpoint(TRUNCATE)')
       mkdirSync(this.recoveryDirectory, { recursive: true })
       const stamp = new Date().toISOString().slice(0, 10)
-      const base = basename(this.filePath, '.everkeep')
-      const dest = join(this.recoveryDirectory, `${base}-${stamp}.everkeep`)
-      copyFileSync(this.filePath, dest)
+      const vaultId = new VaultRepository(this.db).getMetadata()?.id
+      if (!vaultId) return
+      // Restores and Save As can share a vault ID. Keep each file's history independent.
+      const id = createHash('sha256').update(JSON.stringify([vaultId, resolve(this.filePath)])).digest('hex').slice(0, 32)
+      const base = Array.from(basename(this.filePath, '.everkeep')).slice(0, 32).join('')
+      const prefix = base + '-' + id + '-'
+      const dest = join(this.recoveryDirectory, prefix + stamp + '.everkeep')
+      atomicWrite(dest, readFileSync(this.filePath))
 
+      // Match only our complete dated filenames. Legacy copies have no reliable identity.
       const related = readdirSync(this.recoveryDirectory)
-        .filter((name) => name.startsWith(`${base}-`) && name.endsWith('.everkeep'))
-        .map((name) => {
-          const full = join(this.recoveryDirectory!, name)
-          return { full, mtime: statSync(full).mtimeMs }
-        })
-        .sort((a, b) => b.mtime - a.mtime)
-
+        .filter(name => name.startsWith(prefix) && /^\d{4}-\d{2}-\d{2}\.everkeep$/.test(name.slice(prefix.length)))
+        .sort().reverse()
       for (const stale of related.slice(this.maxRecoveryCopies)) {
         try {
-          unlinkSync(stale.full)
+          unlinkSync(join(this.recoveryDirectory, stale))
         } catch {
           // ignore
         }

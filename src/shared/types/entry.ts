@@ -31,6 +31,7 @@ export interface VaultEntry extends BaseEntity {
 }
 
 export interface CreateVaultEntryInput {
+  attachmentPath?: string
   login?: RecordLoginInput | null
   section: VaultSectionId
   kind?: string | null

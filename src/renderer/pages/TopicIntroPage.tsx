@@ -11,10 +11,12 @@ export function TopicIntroPage() {
   const navigate = useNavigate()
   const vaultId = useVaultStore(s => s.session?.metadata.id) ?? ''
   const mark = useJourneyStore(s => s.mark)
-  const { statuses } = useJourneyProgress()
+  const { statuses, counts, ready } = useJourneyProgress()
   const step = JOURNEY_STEPS.find(step => step.id === topicId)
   if (!step) return <Navigate to="/" replace />
   const content = TOPIC_CONTENT[step.id]
+  const populated = counts[step.id] > 0
+  const review = step.id === 'people' ? 'Review your contacts' : 'Review saved records'
   const group = JOURNEY_GROUPS.find(group => group.id === step.groupId)!
   const index = group.steps.findIndex(topic => topic.id === step.id)
   function defer(status: StepStatus) {
@@ -30,8 +32,9 @@ export function TopicIntroPage() {
       <h2 className="font-display text-2xl">{content.heading}</h2>
       <p className="mb-6 mt-3 text-sm leading-relaxed text-warm-500">{content.guidance}</p>
       <ul className="mb-6 space-y-2 border-l-2 border-brass-400 pl-4 text-sm text-warm-500" aria-label="Examples">{content.examples.map(example => <li key={example}>{example}</li>)}</ul>
-      {statuses[step.id] && <p className="mb-5 rounded-lg bg-warm-100 px-4 py-3 text-sm">Your previous choice: <strong>{STEP_STATUS_LABELS[statuses[step.id]]}</strong>. Your saved records are still available.</p>}
-      <Button size="lg" onClick={() => navigate(step.path)}>{content.action}</Button>
+      {populated && <p className="mb-4 text-sm">{counts[step.id]} saved {counts[step.id] === 1 ? 'record' : 'records'} ready to review.</p>}
+      {statuses[step.id] && statuses[step.id] !== 'in-progress' && <p className="mb-5 rounded-lg bg-warm-100 px-4 py-3 text-sm">Your previous choice: <strong>{STEP_STATUS_LABELS[statuses[step.id]]}</strong>. Your saved records are still available.</p>}
+      <Button size="lg" onClick={() => navigate(populated || !ready ? step.path : step.path + '?add=1')}>{!ready ? 'View records' : populated ? review : content.action}</Button>
       <div className="mt-7 border-t border-warm-200 pt-5">
         <p className="mb-3 text-sm font-medium">Not ready to add details?</p>
         <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => defer('not-applicable')}>This doesn’t apply to me</Button><Button variant="ghost" onClick={() => defer('need-to-find')}>I need to find information</Button><Button variant="ghost" onClick={() => defer('ask-someone')}>I need to ask someone</Button></div>
