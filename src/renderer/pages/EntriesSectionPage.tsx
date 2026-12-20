@@ -14,7 +14,7 @@ import {
   type SetStateAction
 } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Eye, EyeOff, FileUp, Save, X } from 'lucide-react'
+import { Eye, EyeOff, Save } from 'lucide-react'
 import { RecordPage } from '@renderer/components/records/RecordPage'
 import { useRecordEditor } from '@renderer/hooks/useRecordEditor'
 import { PersonPicker } from '@renderer/components/people/PersonPicker'
@@ -22,7 +22,7 @@ import { RecordActions } from '@renderer/components/records/RecordActions'
 import { Button } from '@renderer/components/ui/Button'
 import { Input } from '@renderer/components/ui/Input'
 import { Label } from '@renderer/components/ui/Label'
-import { EntryAttachments } from '@renderer/components/attachments/EntryAttachments'
+import { DocumentCopyField, EntryAttachments } from '@renderer/components/attachments/EntryAttachments'
 import { isFreemiumLimitError, PaywallSheet } from '@renderer/components/license/PaywallSheet'
 import { getEverkeepApi, unwrap } from '@renderer/lib/api'
 import { useVaultStore } from '@renderer/state/vaultStore'
@@ -35,23 +35,23 @@ import {
   type SectionDefinition
 } from '@shared/sections/definitions'
 import type { VaultEntry, VaultSectionId } from '@shared/types/entry'
+import type { PickedAttachment } from '@shared/types/attachment'
 
 function maskValue(value: string): string {
   if (value.length <= 4) return '••••'
   return `•••-••-${value.slice(-4)}`
 }
 
-function emptyForm(sectionId: VaultSectionId) {
-  const def = getSectionDefinition(sectionId)
+function emptyForm() {
   return {
     login: null as RecordLoginInput | null,
-    kind: def.kinds?.[0]?.value ?? '',
+    kind: '',
     title: '',
     fields: {} as Record<string, string>,
     sensitiveFields: {} as Record<string, string>,
     notes: '',
     locationText: '',
-    pendingFile: null as { path: string; filename: string } | null
+    pendingFile: null as PickedAttachment | null
   }
 }
 
@@ -64,12 +64,14 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
   const setSaveStatus = useVaultStore((s) => s.setSaveStatus)
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const [form, setForm] = useState(() => emptyForm(sectionId))
+  const [form, setForm] = useState(emptyForm)
   const content = entryFormContent(sectionId, form.kind, def.kinds?.find(kind => kind.value === form.kind)?.label)
   const editor = useRecordEditor(form)
   const openEditor = editor.open
   const setRecordMessage = editor.setMessage
-  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingEntry, setEditingEntry] = useState<VaultEntry | null>(null)
+  const editingId = editingEntry?.id
+  const showDetails = Boolean(form.kind || editingEntry)
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
   const [error, setError] = useState<string | null>(null)
   const saveButton = useRef<HTMLButtonElement>(null)
@@ -86,7 +88,8 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
   })
 
   const people = useMemo(() => peopleQuery.data ?? [], [peopleQuery.data])
-  const visibleFields = getVisibleFields(def, form.kind)
+  const visibleFields = getVisibleFields(def, form.kind, editingEntry ?? undefined)
+  const offerLogin = def.loginKinds === true || def.loginKinds?.includes(form.kind)
   const identityGroups = useMemo(
     () =>
       sectionId === 'identity'
@@ -96,16 +99,16 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
   )
 
   useEffect(() => {
-    setForm(emptyForm(sectionId))
-    setEditingId(null)
+    setForm(emptyForm())
+    setEditingEntry(null)
     setError(null)
   }, [sectionId])
 
   const startEdit = useCallback(
     (entry: VaultEntry) => {
-      setEditingId(entry.id)
+      setEditingEntry(entry)
       const initial = {
-        kind: entry.kind || def.kinds?.[0]?.value || '',
+        kind: entry.kind ?? '',
         title: def.hideTitle ? '' : entry.title,
         fields: { ...entry.fields },
         sensitiveFields: { ...entry.sensitiveFields },
@@ -137,7 +140,7 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
       return
     }
 
-    const initial = emptyForm(sectionId)
+    const initial = emptyForm()
     if (kind && def.kinds?.some(option => option.value === kind)) initial.kind = kind
     if (personId) initial.fields.personId = personId
     setForm(initial)
@@ -148,13 +151,14 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
   const [returnPending, setReturnPending] = useState(false)
 
   function resetForm() {
-    setForm(emptyForm(sectionId))
-    setEditingId(null)
+    setForm(emptyForm())
+    setEditingEntry(null)
     setError(null)
   }
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      if (!showDetails) throw new Error('Choose a record type before saving.')
       if (form.login && !form.login.provider.trim()) throw new Error('Enter the login’s provider or service, or remove the optional login before saving.')
       for (const field of visibleFields) {
         if (field.required && !(field.sensitive ? form.sensitiveFields[field.key] : form.fields[field.key])?.trim()) throw new Error(`Enter ${field.label.toLowerCase()} before saving.`)
@@ -162,28 +166,26 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
       if (sectionId === 'identity' && !form.fields.personId?.trim()) {
         throw new Error('Choose who this ID belongs to before saving.')
       }
-      const personName = resolvePersonNames(form.fields.personId, people)
+      // Only save applicable draft fields. Keep previously stored fields from older forms.
+      const nextFields = { ...editingEntry?.fields }
+      const nextSensitive = { ...editingEntry?.sensitiveFields }
+      for (const field of visibleFields) {
+        const value = fieldValue(field)
+        const target = field.sensitive ? nextSensitive : nextFields
+        if (value) target[field.key] = value
+        else delete target[field.key]
+      }
       const resolvedTitle = buildEntryTitle({
         def,
         kind: form.kind,
-        title: form.title,
-        fields: form.fields,
-        personName,
+        title: def.hideTitle && !form.kind && editingEntry ? editingEntry.title : form.title,
+        fields: nextFields,
+        personName: resolvePersonNames(nextFields.personId, people),
         fallbackFilename: form.pendingFile?.filename
       })
 
-      const nextFields: Record<string, string> = {}
-      const nextSensitive: Record<string, string> = {}
-      for (const field of visibleFields) {
-        const value = field.sensitive
-          ? (form.sensitiveFields[field.key] ?? '')
-          : (form.fields[field.key] ?? '')
-        if (!value) continue
-        if (field.sensitive) nextSensitive[field.key] = value
-        else nextFields[field.key] = value
-      }
-
       const payload = {
+        attachmentPath: form.pendingFile?.path,
         login: sectionId === 'digital' ? undefined : form.login,
         kind: form.kind || null,
         title: resolvedTitle,
@@ -205,8 +207,7 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
 
       return unwrap(getEverkeepApi().entries.create({
         section: sectionId,
-        ...payload,
-        attachmentPath: form.pendingFile?.path
+        ...payload
       }))
     },
     onMutate: () => {
@@ -247,20 +248,13 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
     }
   }, [returnPending, returnTo, editor.isOpen, editor.savedId, saveMutation.isPending, navigate])
 
-  async function choosePendingFile() {
+  function selectCopy(file: PickedAttachment | null) {
     setError(null)
-    try {
-      const picked = await unwrap(getEverkeepApi().attachments.pickFile())
-      if (!picked) return
-      setForm((current) => ({
-        ...current,
-        pendingFile: picked,
-        title:
-          current.title.trim() || picked.filename.replace(/\.[^.]+$/, '')
-      }))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to choose file.')
-    }
+    setForm(current => {
+      const oldName = current.pendingFile?.filename.replace(/\.[^.]+$/, '')
+      const useFilename = sectionId === 'documents' && !editingId && (!current.title.trim() || current.title === oldName)
+      return { ...current, pendingFile: file, title: useFilename ? file?.filename.replace(/\.[^.]+$/, '') ?? '' : current.title }
+    })
   }
 
   function setField(key: string, value: string, sensitive?: boolean) {
@@ -305,7 +299,7 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
     if (field.type === 'person') {
       return resolvePersonNames(raw, peopleList)
     }
-    return raw
+    return field.options?.find(option => option.value === raw)?.label ?? raw
   }
 
   return (
@@ -314,19 +308,19 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
       collection={TOPIC_CONTENT[sectionId].collection} noun={TOPIC_CONTENT[sectionId].noun} empty={sectionId === 'identity' && people.length ? 'Choose a saved contact and add their passport, license or other ID.' : TOPIC_CONTENT[sectionId].empty}
       count={entriesQuery.data?.length ?? 0} loading={entriesQuery.isPending} failed={entriesQuery.isError} retry={() => void entriesQuery.refetch()}
       editor={editor} saving={saveMutation.isPending}
-      onAdd={() => { resetForm(); openEditor(emptyForm(sectionId)) }}
+      onAdd={() => { resetForm(); openEditor(emptyForm()) }}
       onCancel={() => { resetForm(); editor.close(); if (returnTo) setReturnPending(true) }}
-      saveAction={<div className="md:col-span-2">
+      saveAction={showDetails && <div className="md:col-span-2">
           <Button ref={saveButton} disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
             <Save className="h-4 w-4" />
             {saveMutation.isPending ? 'Saving…' : `Save ${content.noun}`}
           </Button>
           {error && <p role="alert" className="mt-2 text-sm text-red-800">{error}</p>}
         </div>}
-      form={<>{sectionId === 'digital' && <p className="mb-4 text-sm text-warm-500">Use the provider’s setup tools: <a className="text-forest-700 underline" href="https://support.apple.com/en-us/102631" target="_blank" rel="noreferrer">Apple Legacy Contact</a> or <a className="text-forest-700 underline" href="https://support.google.com/accounts/answer/3036546?hl=en" target="_blank" rel="noreferrer">Google Inactive Account Manager</a>. Apple legacy access does not include Keychain passwords or passkeys.</p>}
-      {def.disclaimer && (
+      form={<>{sectionId === 'digital' && form.kind === 'apple_google_microsoft' && <p className="mb-4 text-sm text-warm-500">Use the provider’s setup tools: <a className="text-forest-700 underline" href="https://support.apple.com/en-us/102631" target="_blank" rel="noreferrer">Apple Legacy Contact</a> or <a className="text-forest-700 underline" href="https://support.google.com/accounts/answer/3036546?hl=en" target="_blank" rel="noreferrer">Google Inactive Account Manager</a>. Apple legacy access does not include Keychain passwords or passkeys.</p>}
+      {showDetails && def.disclaimer && (sectionId !== 'digital' || form.kind === 'crypto') && (
         <div className="mb-6 rounded-xl border border-brass-400/30 bg-brass-400/5 px-5 py-4 text-sm text-charcoal-800">
-          {sectionId === 'documents' && document.documentElement.dataset.platform === 'web' ? 'Uploaded files are encrypted and saved online with your vault. You choose who can access them.' : def.disclaimer}
+          {def.disclaimer}
         </div>
       )}
       <div
@@ -339,26 +333,25 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
             <h2 className="font-display text-2xl text-charcoal-900">
               {editingId ? `Edit ${content.noun}` : `Add ${content.noun}`}
             </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-warm-500">
-              {content.guidance}
-            </p>
+            {showDetails && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-warm-500">{content.guidance}</p>}
           </div>
 
         </div>
 
         {def.kinds && (
-          <div className={def.hideTitle ? 'md:col-span-2' : undefined}>
+          <div className={!showDetails || def.hideTitle ? 'md:col-span-2' : undefined}>
             <Label htmlFor={`${sectionId}-kind`}>{content.kindLabel}</Label>
-            <CustomSelect id={`${sectionId}-kind`} value={form.kind} options={def.kinds} onChange={kind => setForm(current => ({ ...current, kind }))} />
+            <CustomSelect id={`${sectionId}-kind`} value={form.kind} options={def.kinds} placeholder={editingId && !form.kind ? 'Not specified' : 'Choose a type'} onChange={kind => setForm(current => ({ ...current, kind }))} />
           </div>
         )}
+        {showDetails && <>
         {!def.hideTitle && (
           <div className={def.kinds ? '' : 'md:col-span-2'}>
             <Label htmlFor={`${sectionId}-title`}>{content.titleLabel}</Label>
             <Input
               id={`${sectionId}-title`}
               value={form.title}
-              placeholder={content.titleExample ?? def.titlePlaceholder}
+              placeholder={content.titleExample ?? (form.kind === def.kinds?.[0]?.value ? def.titlePlaceholder : undefined)}
               onChange={(e) => setForm((current) => ({ ...current, title: e.target.value }))}
             />
           </div>
@@ -411,10 +404,10 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
           )
         })}
 
-        {sectionId !== 'digital' && <RecordLoginFields key={editingId ?? 'new'} value={form.login} provider={form.fields.carrier || form.fields.creditor || form.fields.institution || (def.fields.find(field => field.key === 'provider')?.type === 'person' ? resolvePersonNames(form.fields.provider, people) : form.fields.provider) || form.title} onChange={login => setForm(current => ({ ...current, login }))} />}
+        {(offerLogin || form.login) && sectionId !== 'digital' && <RecordLoginFields key={editingId ?? 'new'} value={form.login} provider={form.fields.carrier || form.fields.creditor || form.fields.institution || (def.fields.find(field => field.key === 'provider')?.type === 'person' ? resolvePersonNames(form.fields.provider, people) : form.fields.provider) || form.title} onChange={login => setForm(current => ({ ...current, login }))} />}
         {sectionId === 'digital' && !protectedVault && <p className="md:col-span-2 text-sm text-warm-500">Enable vault password protection in <Link className="underline" to="/settings">Settings</Link> to save a login password. Other details can be saved now.</p>}
 
-        {def.showLocation && (
+        {(def.showLocation || editingEntry?.locationText) && (
           <div className="md:col-span-2">
             <Label htmlFor={`${sectionId}-location`}>{content.locationLabel}</Label>
             <Input
@@ -427,6 +420,9 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
             />
           </div>
         )}
+
+        {def.attachmentHint && <DocumentCopyField hint={def.attachmentHint} recordId={editingId}
+          value={form.pendingFile} onChange={selectCopy} />}
 
         {def.showNotes !== false && (
           <div className="md:col-span-2">
@@ -441,44 +437,7 @@ export function EntriesSectionPage({ sectionId }: { sectionId: VaultSectionId })
           </div>
         )}
 
-        {def.showAttachments && !editingId && (
-          <div className="md:col-span-2">
-            <Label>File to attach (up to {document.documentElement.dataset.platform === 'web' ? 10 : 50} MB)</Label>
-            {form.pendingFile ? (
-              <div className="mt-1.5 flex items-center justify-between gap-3 rounded-md border border-forest-600/20 bg-forest-700/5 px-3 py-2">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-charcoal-900">
-                    {form.pendingFile.filename}
-                  </p>
-                  <p className="text-xs text-warm-500">The copy will be stored in your vault when you save this document</p>
-                </div>
-                <div className="flex shrink-0 gap-2">
-                  <Button size="sm" variant="secondary" onClick={() => void choosePendingFile()}>
-                    Change
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setForm((current) => ({ ...current, pendingFile: null }))}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <Button
-                className="mt-1.5"
-                variant="secondary"
-                onClick={() => void choosePendingFile()}
-              >
-                <FileUp className="h-4 w-4" />
-                Choose a document copy
-              </Button>
-            )}
-          </div>
-        )}
-
-
+        </>}
       </div>
       </>}
     >
@@ -572,7 +531,7 @@ function EntryCard({
           <h3 className="font-medium text-charcoal-900">{entry.title}</h3>
           {kindLabel && <p className="mt-1 text-sm text-warm-500">{kindLabel}</p>}
           <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-            {def.fields.map((field) => {
+            {getVisibleFields(def, entry.kind ?? '', entry).map((field) => {
               if (hidePersonField && field.key === 'personId') return null
               const raw = displayFieldValue(entry, field, people)
               if (!raw) return null
@@ -612,7 +571,7 @@ function EntryCard({
           {entry.notes && (
             <p className="mt-2 whitespace-pre-wrap text-sm text-charcoal-800">{entry.notes}</p>
           )}
-          {def.showAttachments && <EntryAttachments entryId={entry.id} />}
+          {def.attachmentHint && <EntryAttachments recordId={entry.id} />}
         </div>
         <RecordActions onEdit={onEdit} onArchive={onArchive} />
       </div>

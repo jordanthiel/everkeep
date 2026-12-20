@@ -12,6 +12,7 @@ import type {
 interface PersonRow {
   id: string
   full_name: string
+  contact_type: string | null
   relationship: string | null
   date_of_birth: string | null
   phone: string | null
@@ -51,13 +52,14 @@ export class PersonRepository {
       this.db
         .prepare(
           `INSERT INTO people (
-            id, full_name, relationship, date_of_birth, phone, email, address, notes,
+            id, full_name, contact_type, relationship, date_of_birth, phone, email, address, notes,
             company, website, created_at, updated_at, last_reviewed_at, archived_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
         )
         .run(
           id,
           input.fullName,
+          input.contactType ?? null,
           input.relationship ?? null,
           input.dateOfBirth ?? null,
           input.phone ?? null,
@@ -98,6 +100,7 @@ export class PersonRepository {
         .prepare(
           `UPDATE people SET
             full_name = ?,
+            contact_type = ?,
             relationship = ?,
             date_of_birth = ?,
             phone = ?,
@@ -112,6 +115,7 @@ export class PersonRepository {
         )
         .run(
           input.fullName ?? existing.fullName,
+          input.contactType !== undefined ? input.contactType : existing.contactType ?? null,
           input.relationship !== undefined ? input.relationship : existing.relationship,
           input.dateOfBirth !== undefined ? input.dateOfBirth : existing.dateOfBirth,
           input.phone !== undefined ? input.phone : existing.phone,
@@ -195,6 +199,7 @@ export class PersonRepository {
     return {
       id: row.id,
       fullName: row.full_name,
+      contactType: row.contact_type,
       relationship: row.relationship as PersonRelationship | null,
       dateOfBirth: row.date_of_birth,
       phone: row.phone,

@@ -43,6 +43,7 @@ export interface CreateVaultEntryInput {
 }
 
 export interface UpdateVaultEntryInput {
+  attachmentPath?: string
   login?: RecordLoginInput | null
   id: string
   kind?: string | null

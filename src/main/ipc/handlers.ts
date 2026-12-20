@@ -618,8 +618,8 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IpcChannels.attachments.list, async (_event, raw) => {
     try {
-      const { entryId } = EntryIdForAttachmentsSchema.parse(raw)
-      return ok(service.listAttachments(entryId))
+      const { entryId, recordType } = EntryIdForAttachmentsSchema.parse(raw)
+      return ok(service.listAttachments(entryId, recordType))
     } catch (error) {
       return fromError(error)
     }
@@ -637,8 +637,8 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IpcChannels.attachments.attach, async (_event, raw) => {
     try {
-      const { entryId, sourcePath } = AttachFileSchema.parse(raw)
-      return ok(service.attachFile(entryId, sourcePath))
+      const { entryId, sourcePath, recordType } = AttachFileSchema.parse(raw)
+      return ok(service.attachFile(entryId, sourcePath, recordType))
     } catch (error) {
       return fromError(error)
     }
@@ -646,10 +646,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IpcChannels.attachments.pickAndAttach, async (_event, raw) => {
     try {
-      const { entryId } = EntryIdForAttachmentsSchema.parse(raw)
+      const { entryId, recordType } = EntryIdForAttachmentsSchema.parse(raw)
       const picked = await pickAttachmentFile()
       if (!picked) return ok(null)
-      return ok(service.attachFile(entryId, picked.path))
+      return ok(service.attachFile(entryId, picked.path, recordType))
     } catch (error) {
       return fromError(error)
     }

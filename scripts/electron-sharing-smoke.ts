@@ -80,7 +80,7 @@ app.whenReady().then(async () => {
   ipcMain.handle(IpcChannels.entries.create, (_event, raw) => {
     try { return ok(service.createEntry(CreateVaultEntrySchema.parse(raw))) } catch (error) { return fromError(error) }
   })
-  ipcMain.handle(IpcChannels.attachments.list, (_event, { entryId }) => ok(service.listAttachments(entryId)))
+  ipcMain.handle(IpcChannels.attachments.list, (_event, { entryId, recordType }) => ok(service.listAttachments(entryId, recordType)))
   const desktop = new BrowserWindow({ width: 1280, height: 840, show: false, webPreferences: { preload: resolve('out/preload/index.js'), contextIsolation: true, sandbox: true } })
   const browser = new BrowserWindow({ width: 960, height: 640, show: false, webPreferences: { partition: 'sharing-recipient-test', contextIsolation: true, sandbox: true } })
   const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -97,6 +97,21 @@ app.whenReady().then(async () => {
     await execute(browser, "document.querySelector('[data-confirm]').click();document.querySelector('[data-remember]').click()")
     await click(browser,'Enable encryption')
     return code
+  }
+  async function chooseCopy(name: string, contents: string) {
+    await execute(browser, `(() => {
+      const click = HTMLInputElement.prototype.click
+      HTMLInputElement.prototype.click = function () {
+        if (this.type !== 'file') return click.call(this)
+        HTMLInputElement.prototype.click = click
+        const transfer = new DataTransfer()
+        transfer.items.add(new File([${JSON.stringify(contents)}], ${JSON.stringify(name)}, { type: 'application/pdf' }))
+        this.files = transfer.files
+        this.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+    })()`)
+    await click(browser, 'Choose a document copy')
+    await until(browser, `document.body.innerText.includes(${JSON.stringify(name + ' · Ready to save')})`)
   }
   async function fill(window: BrowserWindow, label: string, value: string) { await execute(window, `(() => { const item = [...document.querySelectorAll('label')].find(l => l.textContent.includes(${JSON.stringify(label)})); const field = item?.querySelector('input,textarea') || (item?.htmlFor ? document.getElementById(item.htmlFor) : null); if (!field) throw new Error('Missing field ' + ${JSON.stringify(label)}); const type = field.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement; Object.getOwnPropertyDescriptor(type.prototype,'value').set.call(field,${JSON.stringify(value)}); field.dispatchEvent(new Event('input',{bubbles:true})) })()`); await pause(50) }
   async function openRecord(window: BrowserWindow, title: string) { await until(window, "document.body.innerText.includes('All information') && document.querySelector('.ek-record-link, .ek-library-filters') !== null"); await click(window, 'All information'); await until(window, "document.querySelector('.ek-library-filters') !== null"); await execute(window, `(() => { const item = [...document.querySelectorAll('.ek-record-link strong')].find(node => node.textContent === ${JSON.stringify(title)}); if (!item) throw new Error('Missing record'); item.closest('button').click() })()`); await pause(80) }
@@ -119,6 +134,7 @@ app.whenReady().then(async () => {
     await desktop.loadFile(resolve('out/renderer/index.html'), { hash: '/documents' })
     await until(desktop, "Boolean(document.querySelector('[data-add-record]'))")
     await click(desktop, 'Add document')
+    await execute(desktop, "(() => { const kind = document.getElementById('documents-kind'); kind.value = 'deed'; kind.dispatchEvent(new Event('change', { bubbles: true })) })()")
     await execute(desktop, "(() => { const field = document.getElementById('documents-title'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Preserve this draft'); field.dispatchEvent(new Event('input',{bubbles:true})) })()")
     await click(desktop, 'Save document')
     await until(desktop, "document.querySelector('dialog[open]')?.innerText.includes('Sign out')")
@@ -325,32 +341,27 @@ app.whenReady().then(async () => {
     await until(browser, "document.body.innerText.includes('About you')")
     await fill(browser, 'First name', 'Alex')
     await fill(browser, 'Last name', 'Taylor')
+    await fill(browser, 'Spouse / partner', 'Casey Taylor')
     await fill(browser, 'Household name', 'Family archive')
     await click(browser, 'Continue')
     await click(browser, 'Create Vault')
     await setupKeys()
     await until(browser, "document.body.innerText.includes('Welcome, Alex')")
-    await click(browser, 'Continue my plan')
-    await until(browser, "document.body.innerText.includes('What we’ll cover')")
+    await until(browser, "document.body.innerText.includes('We’ll help you build your plan, step by step.')")
+    await click(browser, 'Let’s get started')
+    await until(browser, "document.body.innerText.includes('2 saved records')")
+    await click(browser, 'Start section')
+    await click(browser, 'Review your contacts')
+    await until(browser, "document.body.innerText.includes('Casey Taylor')")
     await execute(browser, "location.hash = '/documents'")
     await click(browser, 'Add document')
-    await fill(browser, 'Document name', 'Cabin deed')
     await execute(browser, `(() => {
       const kind = document.getElementById('documents-kind')
       kind.value = [...kind.options].find(o => o.textContent === 'Deed').value
       kind.dispatchEvent(new Event('change', {bubbles:true}))
-      const click = HTMLInputElement.prototype.click
-      HTMLInputElement.prototype.click = function () {
-        if (this.type !== 'file') return click.call(this)
-        HTMLInputElement.prototype.click = click
-        const transfer = new DataTransfer()
-        transfer.items.add(new File(['web-only test document'], 'deed.pdf', {type:'application/pdf'}))
-        this.files = transfer.files
-        this.dispatchEvent(new Event('change', {bubbles:true}))
-      }
     })()`)
-    await click(browser, 'Choose a document copy')
-    await until(browser, "document.body.innerText.includes('deed.pdf')")
+    await fill(browser, 'Document name', 'Cabin deed')
+    await chooseCopy('deed.pdf', 'web-only test document')
     await click(browser, 'Save document')
     await until(browser, "document.body.innerText.includes('Record saved.')")
     assert.ok(await execute(browser, "document.querySelector('main').scrollWidth <= innerWidth"))
@@ -363,6 +374,35 @@ app.whenReady().then(async () => {
     await click(browser, 'Mark complete & continue')
     await until(browser, "document.body.innerText.includes('1 of 4 topics complete')")
     await until(browser, "document.querySelector('header')?.innerText.includes('Saved')")
+    await execute(browser, "location.hash = '/'")
+    await until(browser, "document.body.innerText.includes('Let’s pick up where you left off.') && document.body.innerText.includes('Continue my plan')")
+    await execute(browser, "location.hash = '/legal?add=1'")
+    await until(browser, "Boolean(document.getElementById('legal-kind'))")
+    await execute(browser, "(() => { const kind = document.getElementById('legal-kind'); kind.value = 'will'; kind.dispatchEvent(new Event('change', {bubbles:true})) })()")
+    await fill(browser, 'Document or arrangement name', 'Signed family will')
+    await chooseCopy('signed-will.pdf', 'will fixture bytes')
+    await click(browser, 'Save legal document details')
+    await until(browser, "document.querySelector('[data-record-id]')?.innerText.includes('signed-will.pdf')")
+    await execute(browser, "location.hash = '/financial?add=1'")
+    await until(browser, "Boolean(document.getElementById('accountType'))")
+    await execute(browser, "(() => { const type = document.getElementById('accountType'); type.value = 'checking'; type.dispatchEvent(new Event('change', {bubbles:true})) })()")
+    await fill(browser, 'Institution', 'Fixture Bank')
+    await click(browser, 'Save account')
+    await until(browser, "Boolean(document.querySelector('[data-record-id]'))")
+    await click(browser, 'Edit')
+    await chooseCopy('statement.pdf', 'statement fixture bytes')
+    await click(browser, 'Save account')
+    await until(browser, "document.querySelector('[data-record-id]')?.innerText.includes('statement.pdf')")
+    await browser.reload()
+    await until(browser, "Boolean(document.querySelector('button[aria-label=\"Download statement.pdf\"]'))")
+    const statementPath = join(root, 'statement-download.pdf')
+    const statementDownload = new Promise<void>((resolve, reject) => browser.webContents.session.once('will-download', (_event, item) => {
+      item.setSavePath(statementPath)
+      item.once('done', (_event, state) => state === 'completed' ? resolve() : reject(new Error(state)))
+    }))
+    await execute(browser, "document.querySelector('button[aria-label=\"Download statement.pdf\"]').click()")
+    await statementDownload
+    assert.equal(readFileSync(statementPath, 'utf8'), 'statement fixture bytes')
     await execute(browser, "location.hash = '/finish'")
     await until(browser, "document.body.innerText.includes('Only information I choose')")
     assert.equal(await execute(browser, "Array.from(document.querySelectorAll('[name=scope]')).findIndex(input => input.checked)"), 1)

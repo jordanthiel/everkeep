@@ -1,0 +1,86 @@
+@import './fonts.css';
+
+body { margin: 0; background: #f8f7f2 }
+.ek-portal {
+  --ek-brand-serif: Fraunces, Georgia, serif;
+  --ek-gutter: clamp(16px, 4vw, 46px);
+  --ek-width: 1180px;
+  min-height: 100svh;
+  color: #253e33;
+  font: 16px/1.5 'Source Sans 3', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.ek-portal *, .ek-portal *::before, .ek-portal *::after { box-sizing: border-box }
+.ek-portal a { color: #375440; text-underline-offset: 3px }
+.ek-portal :focus-visible { outline: 3px solid #997336; outline-offset: 3px }
+.ek-portal-header { background: #fffefa; border-bottom: 1px solid #dddfd4 }
+.ek-portal-header nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: var(--ek-width);
+  min-height: 70px;
+  margin: auto;
+  padding: 8px var(--ek-gutter);
+}
+.ek-portal-header a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; text-decoration: none }
+.ek-portal-header .ek-wordmark { color: #2e3e30; font: 500 26px/1 var(--ek-brand-serif); letter-spacing: -.055em }
+.ek-wordmark::before { content: ''; width: 32px; height: 32px; background: url('../../build/icon.svg') center / contain no-repeat }
+.ek-my-vaults { padding: 0 14px; border: 1px solid #d5dbcf; border-radius: 8px; font-size: 15px; font-weight: 600 }
+.ek-my-vaults:hover { background: #f0f3eb }
+.ek-portal .ek-sharing { box-sizing: border-box; max-width: var(--ek-width); padding: 22px var(--ek-gutter) 56px; font: inherit; overflow-wrap: anywhere }
+.ek-portal .ek-link-notice { padding-block: 0 }
+.ek-portal .ek-sharing :is(input, select, textarea, button, .ek-button) { font-family: inherit }
+.ek-portal .ek-sharing :is(button, .ek-button) { min-height: 44px }
+.ek-portal .ek-sharing input:not([type=checkbox]):not([type=radio]), .ek-portal .ek-sharing select, .ek-portal .ek-sharing textarea { min-height: 44px; font-size: 16px }
+.ek-portal .ek-sharing input[type=file] { max-width: 100% }
+.ek-portal .ek-sharing :is(h1,h2,h3) { font-family: var(--ek-brand-serif); font-weight: 500; color: #253e33 }
+.ek-portal .ek-reader-active { position: relative }
+.ek-portal .ek-reader-active > .ek-session-tools:not([open]) { position: absolute; right: 0; top: 0; z-index: 1 }
+.ek-portal .ek-reader-active .ek-recipient-nav { padding-right: 124px; min-height: 44px }
+.ek-portal .ek-open-vault .ek-session-tools > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: fit-content;
+  min-height: 44px;
+  margin-left: auto;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: #4c604e;
+  font-size: 15px;
+  font-weight: 600;
+  list-style: none;
+}
+.ek-portal .ek-open-vault .ek-session-tools > summary::-webkit-details-marker { display: none }
+.ek-portal .ek-open-vault .ek-session-tools > summary svg { margin: 0 }
+.ek-portal .ek-open-vault .ek-session-tools > summary:hover, .ek-portal .ek-open-vault .ek-session-tools[open] > summary { background: #e9ede3 }
+.ek-portal .ek-options-panel { margin: 8px 0 18px; padding: 20px; border: 1px solid #d7ddcf; border-radius: 12px; background: #fffefa }
+.ek-portal .ek-vault-utility details > summary, .ek-portal .ek-file-utility summary { padding: 10px 0; min-height: 44px }
+.ek-portal .ek-file-utility { margin: 0 0 16px; padding: 0 16px; background: #f5f5ef }
+.ek-portal .ek-file-utility:has(details[open]), .ek-portal .ek-file-utility:has(> p) { padding-bottom: 14px }
+.ek-portal .ek-welcome { background: radial-gradient(ellipse at 80% 80%, #d8e2ce 0%, transparent 50%), linear-gradient(112deg, #f0f2e8, #e1e8d9) }
+@container (min-width: 620px) {
+  .ek-portal .ek-welcome { grid-template-columns: minmax(0, 1fr) minmax(185px, 30%); gap: 5% }
+  .ek-portal .ek-welcome::after { content: ''; width: 100%; max-width: 300px; aspect-ratio: 310 / 190; justify-self: center; background: url('/vault-folder.svg') center / contain no-repeat }
+}
+.ek-portal .ek-vault-signin, .ek-portal .ek-vault-index { max-width: 850px; padding-top: clamp(30px, 6vw, 72px) }
+.ek-portal .ek-vault-signin { max-width: 620px }
+.ek-portal .ek-index-heading { margin-bottom: 24px }
+.ek-portal .ek-index-heading h1 { margin: 0; font-size: clamp(38px, 5vw, 52px); line-height: 1.1; letter-spacing: -.045em }
+.ek-portal .ek-index-heading p { color: #58645a; font-size: 18px }
+.ek-portal .ek-vault-signin .ek-session-tools .ek-card { padding: clamp(20px, 4vw, 32px); background: #fffefa; box-shadow: 0 6px 24px #35463508 }
+.ek-portal .ek-vault-signin .ek-session-tools button.primary { width: 100%; margin-top: 4px; font-weight: 600 }
+.ek-portal .ek-vault-index .ek-vault-group > .ek-card { margin: 0; padding: 16px 0 0; border: 0; border-top: 1px solid #dedfd5; border-radius: 0; background: transparent }
+.ek-portal .ek-vault-index .ek-vault-group > .ek-card + .ek-card { margin-top: 18px }
+.ek-portal .ek-vault-index .ek-file-utility { margin-block: 18px }
+@media (max-width: 520px) {
+  .ek-portal-header nav { min-height: 60px }
+  .ek-portal .ek-sharing { padding-top: 14px }
+  .ek-portal .ek-vault-signin, .ek-portal .ek-vault-index { padding-top: 30px }
+  .ek-portal .ek-open-vault .ek-session-tools > summary { width: 44px }
+  .ek-portal .ek-open-vault .ek-session-tools > summary span { display: none }
+  .ek-portal .ek-reader-active .ek-recipient-nav { padding-right: 48px }
+  .ek-portal .ek-recipient-nav button { gap: 6px; padding-inline: 9px }
+}

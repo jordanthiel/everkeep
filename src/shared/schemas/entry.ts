@@ -35,6 +35,7 @@ export const CreateVaultEntrySchema = z.object({
 })
 
 export const UpdateVaultEntrySchema = z.object({
+  attachmentPath: z.string().min(1).optional(),
   login: RecordLoginSchema.nullable().optional(),
   id: z.string().uuid(),
   kind: z.string().max(100).nullable().optional(),

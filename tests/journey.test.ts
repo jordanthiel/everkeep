@@ -73,12 +73,16 @@ describe('clear completion status', () => {
     expect(groupProgress(JOURNEY_GROUPS[0], { people: 'in-progress' }).status).toBe('In progress')
     expect(groupProgress(JOURNEY_GROUPS[0], {}).status).toBe('Not started')
   })
-  it('treats setup contacts as ready for review without marking the topic complete', () => {
+  it('starts fresh with setup contacts and resumes after a walkthrough choice or saved record', () => {
     for (const people of [1, 2]) {
-      const fresh = withSavedTopics({}, { people })
-      expect(fresh).toEqual({ people: 'in-progress' })
-      expect(groupProgress(JOURNEY_GROUPS[0], fresh).complete).toBe(0)
-      expect(withSavedTopics({ people: 'reviewed' }, { people })).toEqual({ people: 'reviewed' })
+      const fresh = withSavedTopics({}, { people }, false)
+      expect(fresh).toEqual({})
+      expect(groupProgress(JOURNEY_GROUPS[0], fresh).status).toBe('Not started')
+      expect(nextSectionHome(fresh)).toBe('/sections/essentials')
+      for (const status of ['in-progress', 'reviewed', 'skipped'] as const) {
+        expect(withSavedTopics({ people: status }, { people }, false)).toEqual({ people: status })
+      }
+      expect(withSavedTopics({}, { people, financial: 1 }, false)).toEqual({ financial: 'in-progress' })
     }
   })
   it('uses explicit actions and resumes unfinished topics', () => {

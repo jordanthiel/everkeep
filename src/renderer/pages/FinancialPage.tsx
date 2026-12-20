@@ -4,13 +4,15 @@ import { RecordLoginFields } from '@renderer/components/records/RecordLoginField
 import { Link, useSearchParams } from 'react-router-dom'
 import { TOPIC_CONTENT } from '@shared/sections/topicContent'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { emptyAccountForm as emptyForm, accountToForm } from '@shared/accountForm'
 import { Save } from 'lucide-react'
 import { RecordPage } from '@renderer/components/records/RecordPage'
 import { useRecordEditor } from '@renderer/hooks/useRecordEditor'
 import { PersonPicker } from '@renderer/components/people/PersonPicker'
 import { RecordActions } from '@renderer/components/records/RecordActions'
+import { DocumentCopyField, EntryAttachments } from '@renderer/components/attachments/EntryAttachments'
+import { isFreemiumLimitError, PaywallSheet } from '@renderer/components/license/PaywallSheet'
 import { Button } from '@renderer/components/ui/Button'
 import { Input } from '@renderer/components/ui/Input'
 import { Label } from '@renderer/components/ui/Label'
@@ -47,6 +49,8 @@ export function FinancialPage() {
   const setRecordMessage = editor.setMessage
   const [editingId, setEditingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [paywallOpen, setPaywallOpen] = useState(false)
+  const saveButton = useRef<HTMLButtonElement>(null)
 
   const accountsQuery = useQuery({
     queryKey: ['accounts'],
@@ -59,6 +63,11 @@ export function FinancialPage() {
   })
 
   const people = peopleQuery.data ?? []
+  const savedAccount = accountsQuery.data?.find(account => account.id === editingId)
+  const wallet = form.accountType === 'crypto'
+  const planAccount = ['401k', '403b', 'pension', '529'].includes(form.accountType)
+  const showLastFour = !wallet || Boolean(savedAccount?.lastFour)
+  const showFullNumber = !wallet || Boolean(savedAccount?.fullAccountNumber)
 
   function resetForm() {
     setForm(emptyForm())
@@ -85,18 +94,20 @@ export function FinancialPage() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      if (!form.accountType) throw new Error('Choose an account type.')
       if (form.login && !form.login.provider.trim()) throw new Error('Enter the login’s provider or service, or remove the optional login before saving.')
       const beneficiaries = form.beneficiaries
       for (const beneficiary of beneficiaries) {
         if (!beneficiary.personId || !Number.isFinite(beneficiary.percentage) || beneficiary.percentage <= 0) throw new Error('Choose a contact and a percentage greater than zero for each beneficiary, or remove the unused row.')
       }
       const payload = {
+        attachmentPath: form.pendingFile?.path,
         login: form.login,
         institution: form.institution.trim(),
         accountName: form.accountName.trim() || null,
         accountType: form.accountType,
-        lastFour: form.lastFour.trim() || null,
-        fullAccountNumber: form.fullAccountNumber.trim() || null,
+        lastFour: showLastFour ? form.lastFour.trim() || null : null,
+        fullAccountNumber: showFullNumber ? form.fullAccountNumber.trim() || null : null,
         beneficiaries,
         ownerPersonIds: form.ownerPersonIds,
         notes: form.notes
@@ -122,6 +133,7 @@ export function FinancialPage() {
       const status = vaultId ? useJourneyStore.getState().vaults[vaultId]?.['financial'] : undefined
       if (vaultId && (!status || status === 'reviewed' || status === 'not-applicable')) useJourneyStore.getState().mark(vaultId, 'financial', 'in-progress')
       await queryClient.invalidateQueries({ queryKey: ['accounts'] })
+      await queryClient.invalidateQueries({ queryKey: ['attachments', saved.id] })
       await queryClient.invalidateQueries({ queryKey: ['people'] })
       await queryClient.invalidateQueries({ queryKey: ['entries'] })
       await queryClient.invalidateQueries({ queryKey: ['dashboard'] })
@@ -133,6 +145,10 @@ export function FinancialPage() {
     },
     onError: (err) => {
       setSaveStatus('error')
+      if (isFreemiumLimitError(err)) {
+        setPaywallOpen(true)
+        return
+      }
       setError(err instanceof Error ? err.message : 'Unable to save account.')
     }
   })
@@ -144,8 +160,9 @@ export function FinancialPage() {
       editor={editor} saving={saveMutation.isPending}
       onAdd={() => { resetForm(); openEditor(emptyForm()) }}
       onCancel={() => { resetForm(); editor.close() }}
-      saveAction={<div>
-          <Button disabled={!form.institution.trim() || saveMutation.isPending} onClick={() => saveMutation.mutate()}><Save className="h-4 w-4" />{saveMutation.isPending ? 'Saving…' : 'Save account'}</Button>
+      saveAction={form.accountType && <div>
+          <Button ref={saveButton} disabled={!form.institution.trim() || saveMutation.isPending} onClick={() => saveMutation.mutate()}><Save className="h-4 w-4" />{saveMutation.isPending ? 'Saving…' : 'Save account'}</Button>
+          <PaywallSheet returnFocus={saveButton} open={paywallOpen} onClose={() => { setPaywallOpen(false); setSaveStatus('idle') }} />
           {error && <p role="alert" className="mt-2 text-sm text-red-800">{error}</p>}
         </div>}
       form={<>
@@ -165,29 +182,28 @@ export function FinancialPage() {
           </div>
 
         </div>
+        <div className="md:col-span-2">
+          <Label htmlFor="accountType">Account type</Label>
+          <CustomSelect id="accountType" value={form.accountType} options={ACCOUNT_TYPES} placeholder="Choose an account type" onChange={accountType => setForm(current => ({ ...current, accountType }))} />
+        </div>
+        {form.accountType && <>
         <div>
-          <Label htmlFor="institution">Institution</Label>
+          <Label htmlFor="institution">{wallet ? 'Exchange or wallet name' : planAccount ? 'Plan administrator' : 'Institution'}</Label>
           <Input
             id="institution"
-            placeholder="Fidelity, Chase…"
             value={form.institution}
             onChange={(e) => setForm((current) => ({ ...current, institution: e.target.value }))}
           />
         </div>
         <div>
-          <Label htmlFor="accountName">Account name</Label>
+          <Label htmlFor="accountName">{planAccount ? 'Plan or account name' : 'Account nickname'}</Label>
           <Input
             id="accountName"
-            placeholder="Roth IRA"
             value={form.accountName}
             onChange={(e) => setForm((current) => ({ ...current, accountName: e.target.value }))}
           />
         </div>
-        <div>
-          <Label htmlFor="accountType">Account type</Label>
-          <CustomSelect id="accountType" value={form.accountType} options={ACCOUNT_TYPES} onChange={accountType => setForm(current => ({ ...current, accountType }))} />
-        </div>
-        <div>
+        {showLastFour && <div>
           <Label htmlFor="lastFour">Last four digits</Label>
           <Input
             id="lastFour"
@@ -200,8 +216,8 @@ export function FinancialPage() {
               }))
             }
           />
-        </div>
-        <div className="md:col-span-2">
+        </div>}
+        {showFullNumber && <div className="md:col-span-2">
           <Label htmlFor="fullNumber">
             Full account number (optional, encrypted if vault is protected)
           </Label>
@@ -213,13 +229,13 @@ export function FinancialPage() {
             }
             autoComplete="off"
           />
-        </div>
+        </div>}
         <div>
           <Label htmlFor="owners">Account owners</Label>
           <PersonPicker id="owners" people={people} multi value={form.ownerPersonIds.join(',')} onChange={(value) => setForm((f) => ({ ...f, ownerPersonIds: value.split(',').filter(Boolean) }))} />
         </div>
         <fieldset className="space-y-3 rounded-lg border border-warm-200 p-4">
-          <legend className="px-1 text-sm font-medium">Beneficiaries recorded with the institution</legend>
+          <legend className="px-1 text-sm font-medium">{wallet ? 'Beneficiaries on file with the exchange (if any)' : 'Beneficiaries recorded with the institution'}</legend>
           <p className="text-xs text-warm-500">Record primary and contingent beneficiaries separately. Confirm changes with the institution; editing Everkeep does not change a designation.</p>
           {form.beneficiaries.map((beneficiary, index) => {
             const change = (patch: Partial<typeof beneficiary>) => setForm((f) => ({ ...f, beneficiaries: f.beneficiaries.map((b, i) => i === index ? { ...b, ...patch } : b) }))
@@ -238,7 +254,10 @@ export function FinancialPage() {
           <Button variant="secondary" size="sm" onClick={() => setForm((f) => ({ ...f, beneficiaries: [...f.beneficiaries, { personId: '', designationType: 'primary', percentage: 100, perStirpes: false, notes: '' }] }))}>Add beneficiary</Button>
         </fieldset>
         <RecordLoginFields key={editingId ?? 'new'} value={form.login} provider={form.institution} onChange={login => setForm(current => ({ ...current, login }))} />
+        <DocumentCopyField hint="Add an account statement or beneficiary designation." recordId={editingId ?? undefined} recordType="account"
+          value={form.pendingFile} onChange={file => setForm(current => ({ ...current, pendingFile: file }))} />
         <div><Label htmlFor="account-notes">Notes</Label><Input id="account-notes" value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} /></div>
+        </>}
 
       </div>
       </>}
@@ -249,7 +268,7 @@ export function FinancialPage() {
         {(accountsQuery.data ?? []).map((account) => {
           return <article data-record-id={account.id} tabIndex={-1} key={account.id} className="rounded-xl border border-warm-200 bg-ivory-50/80 px-5 py-4 shadow-soft">
         <div className="flex items-start justify-between gap-4">
-                <div>
+                <div className="min-w-0 flex-1">
                   <h3 className="font-medium text-charcoal-900">
                     {account.accountName || account.institution}
                   </h3>
@@ -288,6 +307,7 @@ export function FinancialPage() {
                   }
                 />
               </div>
+              <EntryAttachments recordId={account.id} recordType="account" />
             </article>
         })}
 

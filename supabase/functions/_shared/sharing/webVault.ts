@@ -21,11 +21,14 @@ const topic = (section: string, label: string, hint: string, title: string, extr
   ]
 })
 export const webTopics = [
-  topic('People & Contacts', 'Contact', 'A relative, friend or advisor', 'Full name', [field('relationship', 'Relationship or role'), field('phone', 'Phone number', 'tel'), field('email', 'Email address', 'email'), field('address', 'Address')], 'people'),
+  topic('People & Contacts', 'Contact', 'A relative, friend or advisor', 'Full name', [
+    field('relationship', 'Relationship or role'), field('company', 'Company or organization'), field('dateOfBirth', 'Date of birth', 'date'),
+    field('phone', 'Phone number', 'tel'), field('email', 'Email address', 'email'), field('address', 'Address'), field('website', 'Website')
+  ], 'people'),
   topic('Documents', 'Document', 'A scan, photo or PDF', 'Document name', [location, field('date', 'Document date', 'date')]),
   topic('Financial Accounts', 'Financial account', 'Banking, investments or retirement', 'Account name', [field('institution', 'Bank or institution'), field('number', 'Last four digits', 'sensitive'), field('owner', 'Account holder'), contact], 'accounts'),
   topic('Insurance', 'Insurance policy', 'Health, home, auto or life', 'Policy name', [field('provider', 'Insurer'), field('policy', 'Policy number', 'sensitive'), field('insured', 'Who or what is covered'), contact, field('expires', 'Renewal date', 'date')]),
-  topic('Legal & Estate', 'Legal document', 'A will, trust or power of attorney', 'Document name', [location, contact, field('date', 'Signed on', 'date')]),
+  topic('Legal & Estate', 'Legal document', 'A will, trust or power of attorney', 'Document name', [field('location', 'Where is the signed original? (optional)'), contact, field('date', 'Signed on', 'date')]),
   topic('Identity', 'Identity document', 'A license, passport or ID', 'Document name', [field('holder', 'Belongs to'), field('number', 'Document number', 'sensitive'), field('issued', 'Issue date', 'date'), field('expires', 'Expiry date', 'date'), location]),
   topic('Healthcare', 'Health information', 'Providers, medications or care', 'Name or subject', [field('patient', 'For whom'), contact, field('phone', 'Phone number', 'tel')]),
   topic('Property', 'Property', 'A home, vehicle or other asset', 'Property name', [field('owner', 'Owner'), field('address', 'Address or description'), location]),

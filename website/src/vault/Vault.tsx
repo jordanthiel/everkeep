@@ -8,6 +8,8 @@ import { SharingControls } from '../../../src/sharing/SharingControls'
 import { SensitiveValue } from '../../../src/sharing/SensitiveValue'
 import type { SharedRecord, SharedVaultView, SharingAccount } from '../../../src/shared/sharing'
 import { SharingRequestError } from '../../../src/shared/sharingTransport'
+import { ContactTypeSelect } from '@renderer/components/people/ContactFields'
+import { CONTACT_TYPE_GROUPS, contactProfile } from '@shared/contactForm'
 import { webTopics, webFields, webMaxFile, type WebTopic, type WebChange } from '../../../supabase/functions/_shared/sharing/webVault'
 import { client, explain, request, save } from './api'
 
@@ -20,6 +22,7 @@ function Icon({ section }: { section: string }) {
 type View = SharedVaultView
 type Panel = { type: 'choose' | 'rename' | 'export' | 'erase' } | { type: 'detail' | 'remove'; record: SharedRecord } | { type: 'edit'; topic: WebTopic; record?: SharedRecord }
 const filesize = (bytes: number) => bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+const contactTypes = CONTACT_TYPE_GROUPS.flatMap(group => group.options)
 
 function Dialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -45,6 +48,23 @@ function Editor({ topic, record, submit, busy, dirty, close, feedback }: {
   topic: WebTopic; record?: SharedRecord; busy: boolean; submit: (change: WebChange, file?: File) => void; dirty: () => void; close: () => void; feedback: ReactNode
 }) {
   const [values, setValues] = useState<Record<string,string>>(() => Object.fromEntries(Object.entries(record?.fields ?? {}).map(([key, field]) => [key, field.value])))
+  // These older web vaults store a single, free-form relationship or role.
+  const contact = topic.kind === 'people'
+  const [customContact, setCustomContact] = useState(false)
+  const relationship = values.relationship?.trim().toLowerCase()
+  const knownContact = contactTypes.find(option => option.label.toLowerCase() === relationship || option.value === relationship)
+  const contactType = customContact ? 'other' : knownContact?.value ?? (record || relationship ? 'other' : '')
+  const showDetails = !contact || Boolean(contactType)
+  const profile = contactProfile(contactType)
+  const contactLabels: Record<string, string> = { company: profile.companyLabel, notes: profile.notesLabel }
+  if (profile.professional) Object.assign(contactLabels, { phone: 'Office phone', email: 'Work email', address: 'Office address' })
+  const fields = contact ? topic.fields.filter(spec => {
+    if (spec.key === 'relationship') return contactType === 'other'
+    if (record?.fields[spec.key]?.value) return true
+    if (spec.key === 'company' || spec.key === 'website') return profile.showCompany
+    if (spec.key === 'dateOfBirth') return profile.showBirthDate
+    return true
+  }) : topic.fields
   // After a conflict, preserve the fields this writer actually changed and carry
   // forward the other writer's changes to fields left untouched in the draft.
   const baseline = useRef(record)
@@ -52,8 +72,11 @@ function Editor({ topic, record, submit, busy, dirty, close, feedback }: {
     const previous = baseline.current
     if (!record || !previous || record.version === previous.version) return
     baseline.current = record
-    setValues(current => Object.fromEntries(Object.entries(record.fields).map(([key, field]) =>
-      [key, current[key] !== previous.fields[key]?.value ? current[key] : field.value])))
+    setValues(current => {
+      const merged = Object.fromEntries(Object.entries(record.fields).map(([key, field]) => [key, field.value]))
+      for (const [key, value] of Object.entries(current)) if (value !== (previous.fields[key]?.value ?? '')) merged[key] = value
+      return merged
+    })
   }, [record])
   const [file, setFile] = useState<File>()
   const [removeFiles, setRemoveFiles] = useState<string[]>([])
@@ -73,16 +96,23 @@ function Editor({ topic, record, submit, busy, dirty, close, feedback }: {
   }
   function handleSave(event: FormEvent) {
     event.preventDefault()
-    if (busy || fileError) return
+    if (busy || fileError || !showDetails) return
     setError('')
-    try { webFields(topic.section, values) } catch (err) { setError(explain(err)); return }
-    submit({ action: 'save', id: record?.id, section: topic.section, values, removeFiles }, file)
+    const payload = contact ? { ...Object.fromEntries(fields.map(spec => [spec.key, values[spec.key] ?? ''])), relationship: values.relationship ?? '' } : values
+    try { webFields(topic.section, payload) } catch (err) { setError(explain(err)); return }
+    submit({ action: 'save', id: record?.id, section: topic.section, values: payload, removeFiles }, file)
   }
   return <form onSubmit={handleSave} onChangeCapture={() => { dirty(); setError('') }} autoComplete="off">
     <fieldset disabled={busy}>
-      {topic.fields.map(({ key, label, required, type }, i) => {
-        const props = { required, value: values[key] ?? '', onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setValues({ ...values, [key]: e.target.value }), 'data-first': i === 0 ? true : undefined }
-        return <label key={key}>{label}{required && <span className="required"> *</span>}
+      {contact && <ContactTypeSelect id="web-contact-type" value={contactType} editing={Boolean(record)} onChange={type => {
+        setCustomContact(type === 'other')
+        const label = contactTypes.find(option => option.value === type)?.label
+        setValues(current => ({ ...current, relationship: label ?? (knownContact ? '' : current.relationship ?? '') }))
+      }} />}
+      {showDetails && <>
+      {fields.map(({ key, label, required, type }, i) => {
+        const props = { required, value: values[key] ?? '', onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setValues({ ...values, [key]: e.target.value }), 'data-first': !contact && i === 0 ? true : undefined }
+        return <label key={key}>{contact ? contactLabels[key] ?? label : label}{required && <span className="required"> *</span>}
           {type === 'textarea' ? <textarea {...props} rows={key === 'body' ? 7 : 3} maxLength={20000}/> :
             <input {...props} type={type === 'sensitive' ? 'password' : type || 'text'} autoComplete={type === 'sensitive' ? 'new-password' : 'off'} maxLength={i === 0 ? 200 : 500}/>}
         </label>
@@ -96,11 +126,12 @@ function Editor({ topic, record, submit, busy, dirty, close, feedback }: {
         {file && <div className="row attached"><span>{file.name} · {filesize(file.size)}</span><button type="button" className="link" onClick={() => { if (pick.current) pick.current.value = ''; setFile(undefined) }}>Remove</button></div>}
         <div className="file-options"><button type="button" className="link" onClick={() => pick.current?.click()}><Paperclip/>{file ? 'Change file' : 'Attach a file'}</button>
           <button type="button" className="link camera" onClick={() => camera.current?.click()}><Camera/>Take a photo</button></div>
-        <small>Up to 10 MB per file. People with access to this record can also download its files.</small>
+        <small>Up to 10 MB per file. Your device encrypts the file and its name before upload. Anyone you share this record with can download its files.</small>
       </div>
+      </>}
     </fieldset>
     {error && <p role="alert" className="problem">{error}</p>}{feedback}
-    <div className="actions"><button className="btn primary" disabled={busy || Boolean(error || fileError)}>{busy ? 'Saving…' : record ? 'Save changes' : 'Save record'}</button>
+    <div className="actions">{showDetails && <button className="btn primary" disabled={busy || Boolean(error || fileError)}>{busy ? 'Saving…' : record ? 'Save changes' : 'Save record'}</button>}
       <button type="button" className="link" disabled={busy} onClick={close}>Cancel</button></div>
   </form>
 }

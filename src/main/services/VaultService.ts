@@ -84,7 +84,7 @@ import type {
   VaultEntry,
   VaultSectionId
 } from '../../shared/types/entry'
-import type { Attachment } from '../../shared/types/attachment'
+import type { Attachment, AttachmentRecordType } from '../../shared/types/attachment'
 
 import { VaultRecords, VaultServiceError } from './VaultRecords'
 export { VaultServiceError } from './VaultRecords'
@@ -746,7 +746,7 @@ export class VaultService {
 
   private records() {
     return new VaultRecords(this.requireOpenDb(), this.accountRepo(), this.entryRepo(), Boolean(this.encryptionKey),
-      () => this.assertCanCreateEntry(), path => AttachmentService.validateFile(path), (id, path) => this.attachFile(id, path))
+      () => this.assertCanCreateEntry(), (id, path, type) => this.attachFile(id, path, type))
   }
 
   listAccounts(): Account[] { return this.records().listAccounts() }
@@ -773,14 +773,14 @@ export class VaultService {
   archiveEntry(id: string): { archived: boolean } { return this.records().archiveEntry(id) }
   markEntryReviewed(id: string): VaultEntry { return this.records().markEntryReviewed(id) }
 
-  listAttachments(entryId: string): Attachment[] {
-    return this.attachmentService().listForEntry(entryId)
+  listAttachments(recordId: string, type: AttachmentRecordType = 'entry'): Attachment[] {
+    return new AttachmentRepository(this.requireOpenDb()).listForRecord(recordId, type)
   }
 
-  attachFile(entryId: string, sourcePath: string): Attachment {
+  attachFile(recordId: string, sourcePath: string, type: AttachmentRecordType = 'entry'): Attachment {
     this.assertCanAttachFile()
     try {
-      return this.attachmentService().attachFromPath(entryId, sourcePath)
+      return this.attachmentService().attachFromPath(recordId, sourcePath, type)
     } catch (error) {
       if (error instanceof AttachmentServiceError) {
         throw new VaultServiceError(error.message, error.code)

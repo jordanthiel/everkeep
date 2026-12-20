@@ -2,9 +2,10 @@ import { SharingRequestError } from '@shared/sharingTransport'
 import type { EverkeepApi, IpcResult } from '@shared/types/ipc'
 import type { AccountPurchase, LicenseStatus } from '@shared/types/license'
 import type { ExportOptions } from '@shared/types/entry'
+import type { AttachmentRecordType } from '@shared/types/attachment'
 import type { SharedVaultView, SharingAccount } from '@shared/sharing'
 import type { VaultDatabase } from '../../../src/main/database/transaction'
-import type { Plan, StoredSnapshot } from '../../../supabase/functions/_shared/sharing/plan'
+import type { Plan } from '../../../supabase/functions/_shared/sharing/plan'
 import { CreatePersonSchema, UpdatePersonSchema, CreateAccountSchema, UpdateAccountSchema, CreateVaultEntrySchema, UpdateVaultEntrySchema, HandoffSchema, PacketDraftSchema } from '@shared/schemas'
 import { FREE_ENTRY_CAP, FREE_ATTACHMENT_CAP, LIFETIME_PRICE_USD } from '@shared/constants'
 import { VaultRepository } from '../../../src/main/repositories/VaultRepository'
@@ -24,7 +25,6 @@ import { client, request, transport, explain } from './api'
 import { openDatabase, snapshot } from './planDatabase'
 
 export type PlanView = SharedVaultView & { ownerPlan?: Plan }
-type Revision = Pick<SharedVaultView, 'revision' | 'updatedAt'>
 type Upload = { file: File; checksum: string }
 
 async function result<T>(work: () => T | Promise<T>): Promise<IpcResult<T>> {
@@ -35,32 +35,22 @@ async function digest(bytes: ArrayBuffer) {
   const hash = await crypto.subtle.digest('SHA-256', bytes)
   return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('')
 }
-async function uploadPlan(view: PlanView, next: StoredSnapshot, file?: File): Promise<Revision> {
-  const path = '/vaults/' + view.id + '/plan'
-  const input = { baseRevision: view.revision, snapshot: next }
-  if (!file) return request(path, 'PUT', input)
-  const body = new FormData()
-  body.set('input', JSON.stringify(input))
-  body.set('file', file)
-  const response = await transport.fetch(path, { method: 'PUT', body, signal: AbortSignal.timeout(120000) })
-  if (!response.ok) throw new SharingRequestError((await response.json().catch(() => ({}))).error || 'Could not save this attachment. Try again.', response.status)
-  return response.json()
-}
-
 async function pickFile() {
   const input = document.createElement('input')
   input.type = 'file'
-  return new Promise<File | null>(resolve => {
+  const file = await new Promise<File | null>(resolve => {
     input.onchange = () => resolve(input.files?.[0] ?? null)
     input.oncancel = () => resolve(null)
     input.click()
   })
+  if (file && (!file.size || file.size > 10 * 1024 * 1024)) throw new Error('Choose a nonempty file up to 10 MB.')
+  return file
 }
 
 export class WebPlan {
   onConflict?: () => void
   private tail = Promise.resolve()
-  private files = new Map<string, Upload>()
+  private files = new Map<string, File>()
   private closed = false
   private paid = false
   private preview?: { token: string; html: string; fingerprint: string }
@@ -81,14 +71,16 @@ export class WebPlan {
   async flush() { await this.tail }
   // Writes run in order on independent copies. A rejected revision cannot leave a
   // half-applied edit in the displayed vault or leak into a subsequent save.
-  write<T>(job: (db: VaultDatabase) => T, upload?: Upload): Promise<T> {
+  write<T>(job: (db: VaultDatabase, upload?: Upload) => T, file?: File): Promise<T> {
     const commit = this.tail.then(async () => {
       if (this.closed) throw new Error('Reopen this vault to continue.')
       const draft = await openDatabase(snapshot(this.db, this.progress).ownerPlan)
       try {
-        const value = job(draft)
+        const upload = file ? { file, checksum: await digest(await file.arrayBuffer()) } : undefined
+        if (this.closed) throw new Error('The vault was closed.')
+        const value = job(draft, upload)
         const next = snapshot(draft, this.progress)
-        const revision = await uploadPlan(this.view, next, upload?.file)
+        const revision = await transport.savePlan(this.view.id, { baseRevision: this.view.revision, snapshot: next }, file)
         if (this.closed) throw new Error('The vault was closed.')
         this.view = { ...this.view, ...next, ...revision }
         this.db.close()
@@ -116,31 +108,34 @@ export class WebPlan {
   private async choose() {
     const file = await pickFile()
     if (!file) return null
-    if (!file.size || file.size > 10 * 1024 * 1024) throw new Error('Choose a nonempty file up to 10 MB.')
+    if (this.closed) throw new Error('Reopen this vault to continue.')
     const path = crypto.randomUUID()
-    this.files.clear()
-    this.files.set(path, { file, checksum: await digest(await file.arrayBuffer()) })
+    this.files.set(path, file)
     return { path, filename: file.name }
   }
-  private attach(db: VaultDatabase, entryId: string, upload?: Upload) {
+  private attach(db: VaultDatabase, recordId: string, recordType: AttachmentRecordType, upload?: Upload) {
     if (!upload) throw new Error('Choose the file again before saving.')
     const repo = new AttachmentRepository(db)
     if (!this.paid && repo.countActive() >= FREE_ATTACHMENT_CAP) throw new VaultServiceError('You’ve reached the free attachment limit.', 'FREEMIUM_LIMIT')
     const { file, checksum } = upload
-    return repo.create({ entryId, filename: file.name, mimeType: file.type || null, sizeBytes: file.size, storagePath: 'hosted', checksum })
-  }
-  private async attachTo(entryId: string, path: string) {
-    const upload = this.files.get(path)
-    const attachment = await this.write(db => this.attach(db, entryId, upload), upload)
-    this.files.delete(path)
+    const attachment = repo.create({ recordId, recordType, filename: file.name, mimeType: file.type || null, sizeBytes: file.size, storagePath: 'hosted', checksum })
+    if (!attachment) throw new VaultServiceError('This record is no longer available.', recordType === 'entry' ? 'ENTRY_NOT_FOUND' : 'ACCOUNT_NOT_FOUND')
     return attachment
   }
-  private records(db: VaultDatabase) {
+  private attachTo(recordId: string, type: AttachmentRecordType, file?: File) {
+    return this.write((db, upload) => this.attach(db, recordId, type, upload), file)
+  }
+  private async writeRecord<T>(path: string | undefined, save: (records: VaultRecords) => T) {
+    const file = path ? this.files.get(path) : undefined
+    const value = await this.write((db, upload) => save(this.records(db, upload)), file)
+    if (path) this.files.delete(path)
+    return value
+  }
+  private records(db: VaultDatabase, upload?: Upload) {
     const entries = new EntryRepository(db, null, null)
     return new VaultRecords(db, new AccountRepository(db, null, null), entries, true,
       () => { if (!this.paid && entries.countActive() >= FREE_ENTRY_CAP) throw new VaultServiceError('You’ve reached the free record limit.', 'FREEMIUM_LIMIT') },
-      path => { if (!this.files.has(path)) throw new Error('Choose the file again.') },
-      (id, path) => this.attach(db, id, this.files.get(path)))
+      (id, _path, type) => this.attach(db, id, type, upload))
   }
   private report(input: ExportOptions, date?: string) {
     return new ReportBuilder(this.db, null, null).buildHtml(this.metadata, { ...input, includeSensitive: this.paid && input.includeSensitive }, !this.paid, date)
@@ -191,32 +186,37 @@ export class WebPlan {
       },
       accounts: {
         list: () => result(() => this.records(this.db).listAccounts()),
-        create: input => result(() => this.write(db => this.records(db).createAccount(CreateAccountSchema.parse(input)))),
-        update: input => result(() => this.write(db => this.records(db).updateAccount(UpdateAccountSchema.parse(input)))),
+        create: input => result(() => this.writeRecord(input.attachmentPath, records => records.createAccount(CreateAccountSchema.parse(input)))),
+        update: input => result(() => this.writeRecord(input.attachmentPath, records => records.updateAccount(UpdateAccountSchema.parse(input)))),
         archive: id => result(() => this.write(db => this.records(db).archiveAccount(id))),
         markReviewed: id => result(() => this.write(db => this.records(db).markAccountReviewed(id)))
       },
       entries: {
         list: section => result(() => this.records(this.db).listEntries(section)),
-        create: input => result(async () => {
-          const value = await this.write(db => this.records(db).createEntry(CreateVaultEntrySchema.parse(input)), this.files.get(input.attachmentPath ?? ''))
-          if (input.attachmentPath) this.files.delete(input.attachmentPath)
-          return value
-        }),
-        update: input => result(() => this.write(db => this.records(db).updateEntry(UpdateVaultEntrySchema.parse(input)))),
+        create: input => result(() => this.writeRecord(input.attachmentPath, records => records.createEntry(CreateVaultEntrySchema.parse(input)))),
+        update: input => result(() => this.writeRecord(input.attachmentPath, records => records.updateEntry(UpdateVaultEntrySchema.parse(input)))),
         archive: id => result(() => this.write(db => this.records(db).archiveEntry(id))),
         markReviewed: id => result(() => this.write(db => this.records(db).markEntryReviewed(id)))
       },
       review: { list: () => result(() => new ReviewService(this.db).listStaleItems()) },
       attachments: {
-        list: id => result(() => new AttachmentRepository(this.db).listForEntry(id)),
+        list: (id, type = 'entry') => result(() => new AttachmentRepository(this.db).listForRecord(id, type)),
         pickFile: () => result(() => this.choose()),
-        attach: (id, path) => result(() => this.attachTo(id, path)),
-        pickAndAttach: id => result(async () => { const file = await this.choose(); return file ? this.attachTo(id, file.path) : null }),
+        discardPickedFile: path => { this.files.delete(path) },
+        attach: (id, path, type = 'entry') => result(async () => {
+          const attachment = await this.attachTo(id, type, this.files.get(path))
+          this.files.delete(path)
+          return attachment
+        }),
+        pickAndAttach: (id, type = 'entry') => result(async () => {
+          const file = await pickFile()
+          return file ? this.attachTo(id, type, file) : null
+        }),
         open: id => result(async () => {
           const file = new AttachmentRepository(this.db).getById(id)
-          if (!file?.entryId) throw new Error('Attachment unavailable.')
-          await client.attachment(this.view.id, file.entryId, id)
+          const recordId = file?.entryId ?? file?.accountId
+          if (!recordId) throw new Error('Attachment unavailable.')
+          await client.attachment(this.view.id, recordId, id)
           return { opened: true }
         }),
         reveal: () => result(() => { throw new Error('Download this attachment to see it on your device.') }),

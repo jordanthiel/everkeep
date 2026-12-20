@@ -5,6 +5,7 @@ import { EntryRepository } from '../repositories/EntryRepository'
 import { HandoffRepository } from '../repositories/HandoffRepository'
 import { VaultRepository } from '../repositories/VaultRepository'
 import { AttachmentRepository } from '../repositories/AttachmentRepository'
+import type { AttachmentRecordType } from '../../shared/types/attachment'
 import type { EncryptionService } from '../security/EncryptionService'
 import { getSectionDefinition } from '../../shared/sections/definitions'
 import { PERSON_RELATIONSHIP_OPTIONS, PERSON_ROLE_OPTIONS } from '../../shared/types/person'
@@ -17,6 +18,12 @@ export class VaultProjection {
   protected missingChecksum(_id: string): string {
     throw new Error('This attachment is missing its checksum.')
   }
+  private attachments(id: string, type: AttachmentRecordType): SharedRecord['attachments'] {
+    return new AttachmentRepository(this.db).listForRecord(id, type).map(file => ({
+      id: file.id, name: file.filename, size: file.sizeBytes ?? 0,
+      checksum: file.checksum ?? this.missingChecksum(file.id)
+    }))
+  }
   snapshot(): SharedSnapshot {
     const metadata = new VaultRepository(this.db).getMetadata()!
     const people = new PersonRepository(this.db).list()
@@ -24,14 +31,14 @@ export class VaultProjection {
     const records: SharedRecord[] = people.map(person => ({
       id: person.id, kind: 'people', section: 'Contacts', title: person.fullName, version: 1, attachments: [],
       fields: {
-        fullName: { ...field('Full name', person.fullName, true, 200), required: true }, relationship: { ...field('Relationship', person.relationship || 'other', true, 50), options: [...PERSON_RELATIONSHIP_OPTIONS] },
+        fullName: { ...field('Full name', person.fullName, true, 200), required: true }, relationship: { ...field('Relationship', person.relationship, true, 50), options: [...PERSON_RELATIONSHIP_OPTIONS] },
         dateOfBirth: field('Date of birth', person.dateOfBirth, true, 32), phone: field('Phone', person.phone, true, 50), email: field('Email', person.email, true, 200),
         address: field('Address', person.address, true, 500), company: field('Company', person.company, true, 200), website: field('Website', person.website, true, 300),
         roles: field('Responsibilities', person.roles.map(role => PERSON_ROLE_OPTIONS.find(option => option.value === role)?.label ?? role).join(', '), false), notes: field('Notes', person.notes, true, 10000)
       }
     }))
     for (const account of new AccountRepository(this.db, this.encryption, this.key).list()) {
-      records.push({ id: account.id, kind: 'accounts', section: 'Financial', title: account.accountName || account.institution, version: 1, attachments: [], fields: {
+      records.push({ id: account.id, kind: 'accounts', section: 'Financial', title: account.accountName || account.institution, version: 1, attachments: this.attachments(account.id, 'account'), fields: {
         institution: { ...field('Institution', account.institution, true, 200), required: true }, accountName: field('Account name', account.accountName, true, 200),
         accountType: { ...field('Account type', account.accountType, true, 50), options: AccountTypeSchema.options.map(value => ({ value, label: value.replaceAll('_', ' ') })) },
         lastFour: field('Last four digits', account.lastFour, true, 4), fullAccountNumber: { ...field('Account number', account.fullAccountNumber, true, 64), sensitive: true },
@@ -46,16 +53,13 @@ export class VaultProjection {
       for (const definition of def.fields) {
         const value = (definition.sensitive ? entry.sensitiveFields : entry.fields)[definition.key] ?? ''
         // Relationships are readable, but managed in the original structured editor.
-        fields[definition.key] = { ...field(definition.label, definition.type === 'person' ? value.split(',').filter(Boolean).map(personName).join(', ') : value, definition.type !== 'person'), sensitive: definition.sensitive, ...(definition.options ? { options: [{ value: '', label: 'Not specified' }, ...definition.options] } : {}) }
+        const label = definition.byKind?.[entry.kind ?? '']?.label ?? definition.label
+        fields[definition.key] = { ...field(label, definition.type === 'person' ? value.split(',').filter(Boolean).map(personName).join(', ') : value, definition.type !== 'person'), sensitive: definition.sensitive, ...(definition.options ? { options: [{ value: '', label: 'Not specified' }, ...definition.options] } : {}) }
       }
       for (const [key, value] of Object.entries(entry.fields)) if (!fields[key] && key !== 'privateFlag') fields[key] = field(key, value, false)
       fields._notes = field('Notes', entry.notes)
       fields._location = field('Location', entry.locationText, true, 1000)
-      const attachments = new AttachmentRepository(this.db).listForEntry(entry.id).map(item => {
-        const row = this.db.prepare('SELECT checksum FROM attachments WHERE id=?').get(item.id) as { checksum: string | null }
-        return { id: item.id, name: item.filename, size: item.sizeBytes ?? 0, checksum: row.checksum ?? this.missingChecksum(item.id) }
-      })
-      records.push({ id: entry.id, kind: 'entries', section: def.title, title: entry.title, fields, version: 1, attachments })
+      records.push({ id: entry.id, kind: 'entries', section: def.title, title: entry.title, fields, version: 1, attachments: this.attachments(entry.id, 'entry') })
     }
     const plan = new HandoffRepository(this.db).get()
     records.push({ id: metadata.id, kind: 'handoff', section: 'Instructions', title: 'Starting information and access instructions', version: 1, attachments: [], fields: {

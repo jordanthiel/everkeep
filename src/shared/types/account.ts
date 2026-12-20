@@ -51,6 +51,7 @@ export interface Account extends BaseEntity {
 }
 
 export interface CreateAccountInput {
+  attachmentPath?: string
   login?: RecordLoginInput | null
   institution: string
   accountName?: string | null
@@ -73,6 +74,7 @@ export interface CreateAccountInput {
 }
 
 export interface UpdateAccountInput {
+  attachmentPath?: string
   login?: RecordLoginInput | null
   id: string
   institution?: string

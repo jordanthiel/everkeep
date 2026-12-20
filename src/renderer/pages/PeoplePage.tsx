@@ -1,19 +1,16 @@
 import { ConfirmDialog } from '@renderer/components/ui/ConfirmDialog'
-import { CustomRole } from '@renderer/components/people/CustomRole'
-import { CustomSelect } from '@renderer/components/ui/CustomSelect'
+import { ContactFields } from '@renderer/components/people/ContactFields'
+import { contactInput, contactProfile, contactToForm, contactTypeFor, emptyContactForm } from '@shared/contactForm'
 import { useJourneyStore } from '@renderer/state/journeyStore'
 import { TOPIC_CONTENT } from '@shared/sections/topicContent'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { ContactEmailSchema } from '@shared/schemas/person'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Save } from 'lucide-react'
 import { RecordPage } from '@renderer/components/records/RecordPage'
 import { useRecordEditor } from '@renderer/hooks/useRecordEditor'
 import { RecordActions } from '@renderer/components/records/RecordActions'
 import { Button } from '@renderer/components/ui/Button'
-import { Input } from '@renderer/components/ui/Input'
-import { Label } from '@renderer/components/ui/Label'
 import { getEverkeepApi, unwrap } from '@renderer/lib/api'
 import { useVaultStore } from '@renderer/state/vaultStore'
 import { parsePersonIds } from '@shared/people'
@@ -21,9 +18,7 @@ import { kindLabelFor, getSectionDefinition } from '@shared/sections/definitions
 import {
   PERSON_RELATIONSHIP_OPTIONS,
   PERSON_ROLE_OPTIONS,
-  type Person,
-  type PersonRelationship,
-  type PersonRole
+  type Person
 } from '@shared/types/person'
 
 const IDENTITY_SHORTCUTS = [
@@ -33,25 +28,13 @@ const IDENTITY_SHORTCUTS = [
   { kind: 'passport', label: 'Passport' }
 ] as const
 
-function emptyForm() {
-  return {
-    fullName: '',
-    relationship: '' as PersonRelationship,
-    dateOfBirth: '',
-    phone: '',
-    email: '',
-    company: '',
-    roles: [] as PersonRole[]
-  }
-}
-
 export function PeoplePage() {
   const navigate = useNavigate()
   const location = useLocation()
   const identityId = location.state?.identityId
   const queryClient = useQueryClient()
   const setSaveStatus = useVaultStore((s) => s.setSaveStatus)
-  const [form, setForm] = useState(emptyForm)
+  const [form, setForm] = useState(() => emptyContactForm())
   const editor = useRecordEditor(form)
   const openEditor = editor.open
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -115,39 +98,23 @@ export function PeoplePage() {
   }, [identityId, peopleQuery.isSuccess, identityQuery.isSuccess, location.pathname, navigate])
 
   function resetForm() {
-    setForm(emptyForm())
+    setForm(emptyContactForm())
     setEditingId(null)
     setError(null)
   }
 
   function startEdit(person: Person) {
     setEditingId(person.id)
-    const initial = {
-      fullName: person.fullName,
-      relationship: person.relationship ?? '',
-      dateOfBirth: person.dateOfBirth ?? '',
-      phone: person.phone ?? '',
-      email: person.email ?? '',
-      company: person.company ?? '',
-      roles: [...person.roles]
-    }
+    const initial = contactToForm(person)
     setForm(initial)
     openEditor(initial)
     setError(null)
   }
 
+  const editingPerson = peopleQuery.data?.find(person => person.id === editingId)
   const saveMutation = useMutation({
     mutationFn: () => {
-      if (!ContactEmailSchema.safeParse(form.email.trim()).success) throw new Error('Enter a valid email address or leave it blank.')
-      const payload = {
-        fullName: form.fullName.trim(),
-        relationship: form.relationship || null,
-        dateOfBirth: form.dateOfBirth || null,
-        phone: form.phone.trim() || null,
-        email: form.email.trim() || null,
-        company: form.company.trim() || null,
-        roles: form.roles
-      }
+      const payload = contactInput(form, editingPerson)
       if (editingId) {
         return unwrap(
           getEverkeepApi().people.update({
@@ -181,24 +148,15 @@ export function PeoplePage() {
     }
   })
 
-  function toggleRole(role: PersonRole) {
-    setForm((current) => ({
-      ...current,
-      roles: current.roles.includes(role)
-        ? current.roles.filter((item) => item !== role)
-        : [...current.roles, role]
-    }))
-  }
-
   return (
     <>
     <RecordPage title="Contacts" description="Keep the people your family can turn to in one place."
       collection={TOPIC_CONTENT.people.collection} noun={'contact'} empty={TOPIC_CONTENT.people.empty}
       count={peopleQuery.data?.length ?? 0} loading={peopleQuery.isPending} failed={peopleQuery.isError} retry={() => void peopleQuery.refetch()}
       editor={editor} saving={saveMutation.isPending}
-      onAdd={() => { resetForm(); openEditor(emptyForm()) }}
+      onAdd={() => { resetForm(); openEditor(emptyContactForm()) }}
       onCancel={() => { resetForm(); editor.close() }}
-      saveAction={<div>
+      saveAction={form.type && <div>
           <Button
             disabled={!form.fullName.trim() || saveMutation.isPending}
             onClick={() => saveMutation.mutate()}
@@ -208,107 +166,17 @@ export function PeoplePage() {
           </Button>
           {error && <p role="alert" className="mt-2 text-sm text-red-800">{error}</p>}
         </div>}
-      form={<>
-      <div
-        className={`mb-6 grid gap-4 rounded-xl border bg-ivory-50/80 p-5 ${
-          editingId ? 'border-forest-600/40 ring-1 ring-forest-600/20' : 'border-warm-200'
-        }`}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="font-display text-2xl text-charcoal-900">
-              {editingId ? 'Edit contact' : 'Add contact'}
-            </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-warm-500">
-              {TOPIC_CONTENT.people.guidance}
-            </p>
-          </div>
-
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <Label htmlFor="personName">Full name</Label>
-            <Input
-              id="personName"
-              value={form.fullName}
-              onChange={(e) => setForm((current) => ({ ...current, fullName: e.target.value }))}
-              placeholder="Jane Smith"
-            />
-          </div>
-          <div>
-            <Label htmlFor="relationship">Relationship</Label>
-            <CustomSelect id="relationship" value={form.relationship} options={PERSON_RELATIONSHIP_OPTIONS} onChange={relationship => setForm(current => ({ ...current, relationship }))} />
-          </div>
-          <div>
-            <Label htmlFor="personDob">Date of birth (optional)</Label>
-            <Input
-              id="personDob"
-              type="date"
-              value={form.dateOfBirth}
-              onChange={(e) => setForm((current) => ({ ...current, dateOfBirth: e.target.value }))}
-            />
-          </div>
-          <div>
-            <Label htmlFor="personCompany">Company (optional)</Label>
-            <Input
-              id="personCompany"
-              value={form.company}
-              onChange={(e) => setForm((current) => ({ ...current, company: e.target.value }))}
-              placeholder="Law firm, clinic, employer…"
-            />
-          </div>
-          <div>
-            <Label htmlFor="personPhone">Phone</Label>
-            <Input
-              id="personPhone"
-              value={form.phone}
-              onChange={(e) => setForm((current) => ({ ...current, phone: e.target.value }))}
-            />
-          </div>
-          <div>
-            <Label htmlFor="personEmail">Email</Label>
-            <Input
-              id="personEmail"
-              value={form.email}
-              onChange={(e) => setForm((current) => ({ ...current, email: e.target.value }))}
-            />
-          </div>
-        </div>
-        <div>
-          <Label>Assignments</Label>
-          <p className="mt-1 text-xs text-warm-400">
-            Check every role that applies. One person can be family, a beneficiary, and an executor.
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {PERSON_ROLE_OPTIONS.map((role) => {
-              const selected = form.roles.includes(role.value)
-              return (
-                <button
-                  key={role.value}
-                  type="button"
-                  onClick={() => toggleRole(role.value)}
-                  className={
-                    selected
-                      ? 'rounded-md bg-forest-700 px-2.5 py-1 text-xs text-ivory-50'
-                      : 'rounded-md border border-warm-300 bg-white px-2.5 py-1 text-xs text-charcoal-800'
-                  }
-                >
-                  {role.label}
-                </button>
-              )
-            })}
-          </div>
-          <CustomRole roles={form.roles} onChange={roles => setForm(current => ({ ...current, roles }))} />
-        </div>
-
-      </div>
-      </>}
+      form={<div className="mb-6 grid max-w-3xl gap-5 rounded-xl border border-warm-200 bg-ivory-50/80 p-5">
+        <h2 className="font-display text-2xl text-charcoal-900">{editingId ? 'Edit contact' : 'Add contact'}</h2>
+        <ContactFields form={form} setForm={setForm} saved={editingPerson} />
+      </div>}
     >
 
 
 
       <div className="space-y-3">
         {(peopleQuery.data ?? []).map((person) => {
+          const profile = contactProfile(contactTypeFor(person), person.roles, person.relationship ?? '')
           const ids = (identityQuery.data ?? []).filter(
             (entry) => parsePersonIds(entry.fields.personId)[0] === person.id
           )
@@ -321,20 +189,23 @@ export function PeoplePage() {
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <h3 className="font-medium text-charcoal-900">{person.fullName}</h3>
-                  <p className="mt-1 text-sm text-warm-500">
+                  {(person.relationship || person.company) && <p className="mt-1 text-sm text-warm-500">
                     {[
                       PERSON_RELATIONSHIP_OPTIONS.find((item) => item.value === person.relationship)
                         ?.label ?? person.relationship,
                       person.company
                     ]
                       .filter(Boolean)
-                      .join(' · ') || 'No relationship set'}
-                  </p>
+                      .join(' · ')}
+                  </p>}
                   {(person.phone || person.email) && (
                     <p className="mt-2 text-sm text-warm-500">
                       {[person.phone, person.email].filter(Boolean).join(' · ')}
                     </p>
                   )}
+                  {person.address && <p className="mt-1 text-sm text-warm-500">{person.address}</p>}
+                  {person.website && <p className="mt-1 break-words text-sm text-warm-500">{person.website}</p>}
+                  {person.notes && <p className="mt-2 whitespace-pre-wrap text-sm text-charcoal-800">{person.notes}</p>}
                   {person.roles.length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {person.roles.map((role) => (
@@ -347,10 +218,10 @@ export function PeoplePage() {
                       ))}
                     </div>
                   )}
-                  <div className="mt-4 rounded-lg border border-warm-200 bg-white/60 px-3 py-3">
-                    <p className="text-xs font-medium uppercase tracking-wide text-warm-400">
+                  <details open={!profile.professional || ids.length > 0} className="mt-4 rounded-lg border border-warm-200 bg-white/60 px-3 py-3">
+                    <summary className="cursor-pointer text-xs font-medium uppercase tracking-wide text-warm-500">
                       IDs and documents
-                    </p>
+                    </summary>
                     {ids.length === 0 ? (
                       <p className="mt-1 text-sm text-warm-500">None yet for this person.</p>
                     ) : (
@@ -385,7 +256,7 @@ export function PeoplePage() {
                         </Button>
                       ))}
                     </div>
-                  </div>
+                  </details>
                 </div>
                 <RecordActions
                   onEdit={() => startEdit(person)}

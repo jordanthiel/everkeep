@@ -31,6 +31,7 @@ const BeneficiaryInputSchema = z.object({
 })
 
 export const CreateAccountSchema = z.object({
+  attachmentPath: z.string().min(1).optional(),
   login: RecordLoginSchema.nullable().optional(),
   institution: z.string().min(1).max(200),
   accountName: z.string().max(200).nullable().optional(),
@@ -47,6 +48,7 @@ export const CreateAccountSchema = z.object({
 })
 
 export const UpdateAccountSchema = z.object({
+  attachmentPath: z.string().min(1).optional(),
   login: RecordLoginSchema.nullable().optional(),
   id: z.string().uuid(),
   institution: z.string().min(1).max(200).optional(),

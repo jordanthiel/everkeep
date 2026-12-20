@@ -24,7 +24,7 @@ import type {
 } from './entry'
 import type { FamilyHandoff, HandoffInput, BackupCheck } from './handoff'
 import type { ExportCatalog, ExportOptions } from './entry'
-import type { Attachment } from './attachment'
+import type { Attachment, AttachmentRecordType, PickedAttachment } from './attachment'
 import type { AppUpdateStatus } from './appUpdate'
 import type { LicenseStatus } from './license'
 
@@ -221,10 +221,12 @@ export interface EverkeepApi {
     list: () => Promise<IpcResult<ReviewItem[]>>
   }
   attachments: {
-    list: (entryId: string) => Promise<IpcResult<Attachment[]>>
-    pickFile: () => Promise<IpcResult<{ path: string; filename: string } | null>>
-    attach: (entryId: string, sourcePath: string) => Promise<IpcResult<Attachment>>
-    pickAndAttach: (entryId: string) => Promise<IpcResult<Attachment | null>>
+    list: (recordId: string, recordType?: AttachmentRecordType) => Promise<IpcResult<Attachment[]>>
+    pickFile: () => Promise<IpcResult<PickedAttachment | null>>
+    /** Release a browser File held in memory for an unsaved record. */
+    discardPickedFile?: (path: string) => void
+    attach: (recordId: string, sourcePath: string, recordType?: AttachmentRecordType) => Promise<IpcResult<Attachment>>
+    pickAndAttach: (recordId: string, recordType?: AttachmentRecordType) => Promise<IpcResult<Attachment | null>>
     open: (id: string) => Promise<IpcResult<{ opened: boolean }>>
     reveal: (id: string) => Promise<IpcResult<{ revealed: boolean }>>
     remove: (id: string) => Promise<IpcResult<{ removed: boolean }>>

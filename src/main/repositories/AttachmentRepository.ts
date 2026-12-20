@@ -1,10 +1,11 @@
 import { v4 as uuidv4 } from 'uuid'
 import type { VaultDatabase } from '../database/connection'
-import type { Attachment } from '../../shared/types/attachment'
+import type { Attachment, AttachmentRecordType } from '../../shared/types/attachment'
 
 interface AttachmentRow {
   id: string
   entry_id: string | null
+  account_id: string | null
   filename: string
   mime_type: string | null
   size_bytes: number | null
@@ -18,15 +19,16 @@ interface AttachmentRow {
 export class AttachmentRepository {
   constructor(private readonly db: VaultDatabase) {}
 
-  listForEntry(entryId: string): Attachment[] {
+  listForRecord(recordId: string, type: AttachmentRecordType): Array<Attachment & { checksum: string | null }> {
+    const column = type === 'account' ? 'account_id' : 'entry_id'
     const rows = this.db
       .prepare(
         `SELECT * FROM attachments
-         WHERE entry_id = ? AND archived_at IS NULL
+         WHERE ${column} = ? AND archived_at IS NULL
          ORDER BY created_at DESC`
       )
-      .all(entryId) as AttachmentRow[]
-    return rows.map((row) => this.map(row))
+      .all(recordId) as AttachmentRow[]
+    return rows.map((row) => ({ ...this.map(row), checksum: row.checksum }))
   }
 
   getById(id: string): (Attachment & { storagePath: string }) | null {
@@ -39,25 +41,31 @@ export class AttachmentRepository {
 
   create(input: {
     id?: string
-    entryId: string
+    recordId: string
+    recordType: AttachmentRecordType
     filename: string
     mimeType: string | null
     sizeBytes: number
     storagePath: string
     checksum: string | null
-  }): Attachment {
+  }): Attachment | null {
+    const table = input.recordType === 'account' ? 'accounts' : 'vault_entries'
+    if (!this.db.prepare(`SELECT id FROM ${table} WHERE id = ? AND archived_at IS NULL`).get(input.recordId)) {
+      return null
+    }
     const id = input.id ?? uuidv4()
     const now = new Date().toISOString()
     this.db
       .prepare(
         `INSERT INTO attachments (
-          id, entry_id, filename, mime_type, size_bytes, storage_path, checksum,
+          id, entry_id, account_id, filename, mime_type, size_bytes, storage_path, checksum,
           created_at, updated_at, archived_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
       )
       .run(
         id,
-        input.entryId,
+        input.recordType === 'entry' ? input.recordId : null,
+        input.recordType === 'account' ? input.recordId : null,
         input.filename,
         input.mimeType,
         input.sizeBytes,
@@ -103,6 +111,7 @@ export class AttachmentRepository {
     return {
       id: row.id,
       entryId: row.entry_id,
+      accountId: row.account_id,
       filename: row.filename,
       mimeType: row.mime_type,
       sizeBytes: row.size_bytes,

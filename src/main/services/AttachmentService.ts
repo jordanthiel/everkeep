@@ -1,5 +1,4 @@
 import {
-  copyFileSync,
   mkdtempSync,
   rmSync,
   createReadStream,
@@ -21,7 +20,7 @@ import { shell } from 'electron'
 import { v4 as uuidv4 } from 'uuid'
 import type { VaultDatabase } from '../database/connection'
 import { AttachmentRepository } from '../repositories/AttachmentRepository'
-import type { Attachment } from '../../shared/types/attachment'
+import type { Attachment, AttachmentRecordType } from '../../shared/types/attachment'
 
 const openedCopies = new Set<string>()
 export function clearOpenedAttachments(): void {
@@ -50,10 +49,6 @@ export class AttachmentService {
     private readonly protectedStorage = false
   ) {}
 
-  listForEntry(entryId: string): Attachment[] {
-    return new AttachmentRepository(this.db).listForEntry(entryId)
-  }
-
   static validateFile(sourcePath: string) {
     if (!existsSync(sourcePath)) {
       throw new AttachmentServiceError('Selected file was not found.', 'FILE_NOT_FOUND')
@@ -73,14 +68,8 @@ export class AttachmentService {
     return stats
   }
 
-  attachFromPath(entryId: string, sourcePath: string): Attachment {
+  attachFromPath(recordId: string, sourcePath: string, recordType: AttachmentRecordType): Attachment {
     const stats = AttachmentService.validateFile(sourcePath)
-    const entry = this.db
-      .prepare('SELECT id FROM vault_entries WHERE id = ? AND archived_at IS NULL')
-      .get(entryId) as { id: string } | undefined
-    if (!entry) {
-      throw new AttachmentServiceError('Document record not found.', 'ENTRY_NOT_FOUND')
-    }
 
     const attachmentId = uuidv4()
     const originalName = basename(sourcePath)
@@ -88,23 +77,29 @@ export class AttachmentService {
     const dir = join(this.attachmentsRoot, attachmentId)
     const storagePath = this.protectedStorage ? `vault:${attachmentId}` : join(dir, safeName)
     const content = readFileSync(sourcePath)
-    if (!this.protectedStorage) { mkdirSync(dir, { recursive: true }); copyFileSync(sourcePath, storagePath) }
+    if (content.length !== stats.size) throw new AttachmentServiceError('The selected file changed. Choose it again.', 'FILE_CHANGED')
     const checksum = createHash('sha256').update(content).digest('hex')
     const mimeType = guessMime(extname(safeName))
 
-    return withTransaction(this.db, () => {
-    const attachment = new AttachmentRepository(this.db).create({
-      id: attachmentId,
-      entryId,
-      filename: originalName,
-      mimeType,
-      sizeBytes: stats.size,
-      storagePath,
-      checksum
-    })
-    if (this.protectedStorage) this.db.prepare('INSERT INTO attachment_contents (attachment_id, content) VALUES (?, ?)').run(attachmentId, content)
-    return attachment
-    })
+    try {
+      return withTransaction(this.db, () => {
+        const attachment = new AttachmentRepository(this.db).create({
+          id: attachmentId, recordId, recordType, filename: originalName,
+          mimeType, sizeBytes: stats.size, storagePath, checksum
+        })
+        if (!attachment) throw new AttachmentServiceError('This record is no longer available.', recordType === 'entry' ? 'ENTRY_NOT_FOUND' : 'ACCOUNT_NOT_FOUND')
+        if (this.protectedStorage) {
+          this.db.prepare('INSERT INTO attachment_contents (attachment_id, content) VALUES (?, ?)').run(attachmentId, content)
+        } else {
+          mkdirSync(dir, { recursive: true })
+          writeFileSync(storagePath, content, { mode: 0o600 })
+        }
+        return attachment
+      })
+    } catch (error) {
+      if (!this.protectedStorage) rmSync(dir, { recursive: true, force: true })
+      throw error
+    }
   }
 
   async open(id: string): Promise<{ opened: boolean }> {
@@ -188,6 +183,7 @@ export class AttachmentService {
     const attachmentManifest = attachments.map((attachment) => ({
       id: attachment.id,
       entryId: attachment.entryId,
+      accountId: attachment.accountId,
       filename: attachment.filename,
       mimeType: attachment.mimeType,
       sizeBytes: attachment.sizeBytes,

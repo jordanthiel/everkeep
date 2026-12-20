@@ -1,21 +1,14 @@
-import { CustomRole } from '@renderer/components/people/CustomRole'
-import { CustomSelect } from '@renderer/components/ui/CustomSelect'
-import { useMemo, useRef, useState } from 'react'
+import { ContactFields } from './ContactFields'
+import { contactInput, emptyContactForm } from '@shared/contactForm'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
 import { Button } from '@renderer/components/ui/Button'
 import { Input } from '@renderer/components/ui/Input'
-import { Label } from '@renderer/components/ui/Label'
 import { getEverkeepApi, unwrap } from '@renderer/lib/api'
 import { useVaultStore } from '@renderer/state/vaultStore'
 import { formatPersonIds, parsePersonIds } from '@shared/people'
-import {
-  PERSON_RELATIONSHIP_OPTIONS,
-  PERSON_ROLE_OPTIONS,
-  type Person,
-  type PersonRelationship,
-  type PersonRole
-} from '@shared/types/person'
+import { PERSON_ROLE_OPTIONS, type Person } from '@shared/types/person'
 
 export function PersonPicker({
   id,
@@ -34,15 +27,21 @@ export function PersonPicker({
 }) {
   const queryClient = useQueryClient()
   const setSaveStatus = useVaultStore((s) => s.setSaveStatus)
-  const containerRef = useRef<HTMLDivElement>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const pickerId = useId()
+  const prefix = (id ?? pickerId) + 'New'
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [draftName, setDraftName] = useState('')
-  const [draftRelationship, setDraftRelationship] = useState<PersonRelationship>('')
-  const [draftPhone, setDraftPhone] = useState('')
-  const [draftRoles, setDraftRoles] = useState<PersonRole[]>([])
+  const [draft, setDraft] = useState(() => emptyContactForm())
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!creating) return
+    dialog.current?.showModal()
+    dialog.current?.querySelector('select')?.focus()
+  }, [creating])
 
   const selectedIds = parsePersonIds(value)
   const selectedPeople = selectedIds
@@ -73,30 +72,19 @@ export function PersonPicker({
   }
 
   function startCreate(name: string) {
-    setDraftName(name.trim())
-    setDraftRelationship('')
-    setDraftPhone('')
-    setDraftRoles([])
+    setDraft(emptyContactForm(name.trim()))
     setError(null)
     setCreating(true)
     setOpen(false)
   }
 
   async function saveNewPerson() {
-    if (!draftName.trim()) {
-      setError('A name is required.')
-      return
-    }
+    if (saving) return
+    setError(null)
+    setSaving(true)
     setSaveStatus('saving')
     try {
-      const created = await unwrap(
-        getEverkeepApi().people.create({
-          fullName: draftName.trim(),
-          relationship: draftRelationship || null,
-          phone: draftPhone.trim() || null,
-          roles: draftRoles
-        })
-      )
+      const created = await unwrap(getEverkeepApi().people.create(contactInput(draft)))
       await queryClient.invalidateQueries({ queryKey: ['people'] })
       await queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       const nextIds = multi ? [...selectedIds, created.id] : [created.id]
@@ -108,11 +96,13 @@ export function PersonPicker({
     } catch (err) {
       setSaveStatus('error')
       setError(err instanceof Error ? err.message : 'Unable to save this contact.')
+    } finally {
+      setSaving(false)
     }
   }
 
   return (
-    <div ref={containerRef} className="relative">
+    <div className="relative">
       {selectedPeople.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-2">
           {selectedPeople.map((person) => (
@@ -184,88 +174,26 @@ export function PersonPicker({
         </div>
       )}
 
-      {creating && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-charcoal-900/30 px-4">
-          <div className="w-full max-w-md rounded-xl border border-warm-200 bg-ivory-50 p-5 shadow-soft">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-sm font-medium text-charcoal-900">New contact</p>
-                <p className="mt-1 text-xs text-warm-400">
-                  Save them once. Other sections can pick this name later.
-                </p>
-              </div>
-              <button
-                type="button"
-                className="rounded-md p-1 text-warm-400 hover:bg-warm-100"
-                onClick={() => setCreating(false)}
-                aria-label="Close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-4 grid gap-3">
-              <div>
-                <Label htmlFor={`${id ?? 'person'}-new-name`}>Name</Label>
-                <Input
-                  id={`${id ?? 'person'}-new-name`}
-                  value={draftName}
-                  onChange={(e) => setDraftName(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label htmlFor={`${id ?? 'person'}-new-relationship`}>Relationship</Label>
-                <CustomSelect id={`${id ?? 'person'}-new-relationship`} value={draftRelationship} options={PERSON_RELATIONSHIP_OPTIONS} onChange={setDraftRelationship} />
-              </div>
-              <div>
-                <Label htmlFor={`${id ?? 'person'}-new-phone`}>Phone (optional)</Label>
-                <Input
-                  id={`${id ?? 'person'}-new-phone`}
-                  value={draftPhone}
-                  onChange={(e) => setDraftPhone(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label>Assignments</Label>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {PERSON_ROLE_OPTIONS.map((role) => {
-                    const selected = draftRoles.includes(role.value)
-                    return (
-                      <button
-                        key={role.value}
-                        type="button"
-                        onClick={() =>
-                          setDraftRoles((current) =>
-                            current.includes(role.value)
-                              ? current.filter((item) => item !== role.value)
-                              : [...current, role.value]
-                          )
-                        }
-                        className={
-                          selected
-                            ? 'rounded-md bg-forest-700 px-2.5 py-1 text-xs text-ivory-50'
-                            : 'rounded-md border border-warm-300 bg-white px-2.5 py-1 text-xs text-charcoal-800'
-                        }
-                      >
-                        {role.label}
-                      </button>
-                    )
-                  })}
-                </div>
-          <CustomRole roles={draftRoles} onChange={setDraftRoles} />
-              </div>
-              {error && <p className="text-sm text-red-800">{error}</p>}
-              <div className="flex justify-end gap-2">
-                <Button size="sm" variant="ghost" onClick={() => setCreating(false)}>
-                  Cancel
-                </Button>
-                <Button size="sm" onClick={() => void saveNewPerson()}>
-                  Save contact
-                </Button>
-              </div>
-            </div>
-          </div>
+      {creating && <dialog ref={dialog} aria-labelledby={prefix + 'Heading'}
+        onCancel={event => { event.preventDefault(); if (!saving) setCreating(false) }}
+        className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl border border-warm-200 bg-ivory-50 p-5 shadow-soft backdrop:bg-charcoal-900/30">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <h2 id={prefix + 'Heading'} className="font-display text-xl">New contact</h2>
+          <button type="button" disabled={saving} onClick={() => setCreating(false)} aria-label="Close" className="rounded-md p-1 hover:bg-warm-100">
+            <X className="h-4 w-4" />
+          </button>
         </div>
-      )}
+        <fieldset disabled={saving} className="grid gap-4">
+          <ContactFields prefix={prefix} form={draft} setForm={setDraft} />
+          {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" size="sm" variant="ghost" onClick={() => setCreating(false)}>Cancel</Button>
+            {draft.type && <Button type="button" size="sm" disabled={saving || !draft.fullName.trim()} onClick={() => void saveNewPerson()}>
+              {saving ? 'Saving…' : 'Save contact'}
+            </Button>}
+          </div>
+        </fieldset>
+      </dialog>}
     </div>
   )
 }

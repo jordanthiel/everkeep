@@ -159,12 +159,12 @@ const api: EverkeepApi = {
     list: () => ipcRenderer.invoke(IpcChannels.review.list)
   },
   attachments: {
-    list: (entryId: string) => ipcRenderer.invoke(IpcChannels.attachments.list, { entryId }),
+    list: (entryId, recordType) => ipcRenderer.invoke(IpcChannels.attachments.list, { entryId, recordType }),
     pickFile: () => ipcRenderer.invoke(IpcChannels.attachments.pickFile),
-    attach: (entryId: string, sourcePath: string) =>
-      ipcRenderer.invoke(IpcChannels.attachments.attach, { entryId, sourcePath }),
-    pickAndAttach: (entryId: string) =>
-      ipcRenderer.invoke(IpcChannels.attachments.pickAndAttach, { entryId }),
+    attach: (entryId, sourcePath, recordType) =>
+      ipcRenderer.invoke(IpcChannels.attachments.attach, { entryId, sourcePath, recordType }),
+    pickAndAttach: (entryId, recordType) =>
+      ipcRenderer.invoke(IpcChannels.attachments.pickAndAttach, { entryId, recordType }),
     open: (id: string) => ipcRenderer.invoke(IpcChannels.attachments.open, { id }),
     reveal: (id: string) => ipcRenderer.invoke(IpcChannels.attachments.reveal, { id }),
     remove: (id: string) => ipcRenderer.invoke(IpcChannels.attachments.remove, { id })

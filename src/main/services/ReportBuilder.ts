@@ -6,7 +6,7 @@ import { EntryRepository } from '../repositories/EntryRepository'
 import { PersonRepository } from '../repositories/PersonRepository'
 import { AccountRepository } from '../repositories/AccountRepository'
 import { HandoffRepository } from '../repositories/HandoffRepository'
-import { SECTION_DEFINITIONS } from '../../shared/sections/definitions'
+import { getVisibleFields, SECTION_DEFINITIONS } from '../../shared/sections/definitions'
 import { parsePersonIds, resolvePersonNames } from '../../shared/people'
 import type { VaultMetadata } from '../../shared/types/vault'
 import type { ExportCatalog, ExportOptions } from '../../shared/types/entry'
@@ -91,7 +91,7 @@ export class ReportBuilder {
     }
     if (people.length || !input.selection) {
       parts.push('<h2>Contacts</h2>')
-      for (const person of people) parts.push(`<div class="card"><h3>${escapeHtml(person.fullName)}</h3><dl>${field('Relationship', person.relationship)}${field('Assignments', person.roles.join(', ').replace(/_/g, ' '))}${field('Company', person.company)}${field('Phone', person.phone)}${field('Email', person.email)}${field('Address', person.address)}${field('Notes', person.notes)}</dl></div>`)
+      for (const person of people) parts.push(`<div class="card"><h3>${escapeHtml(person.fullName)}</h3><dl>${field('Relationship', person.relationship)}${field('Assignments', person.roles.join(', ').replace(/_/g, ' '))}${field('Company', person.company)}${field('Phone', person.phone)}${field('Email', person.email)}${field('Address', person.address)}${field('Website', person.website)}${field('Notes', person.notes)}</dl></div>`)
     }
     if (accounts.length || !input.selection) {
       parts.push('<h2>Financial</h2>')
@@ -107,14 +107,15 @@ export class ReportBuilder {
       if (!selected.length) continue
       parts.push(`<h2>${escapeHtml(def.title)}</h2>`)
       for (const entry of selected) {
+        const definitions = getVisibleFields(def, entry.kind ?? '', entry)
         parts.push(`<div class="card"><h3>${escapeHtml(entry.title)}</h3><dl>`)
         for (const [key, value] of Object.entries(entry.fields)) {
           if (key === 'privateFlag') continue
-          const definition = def.fields.find((f) => f.key === key)
+          const definition = definitions.find((f) => f.key === key)
           const display = definition?.type === 'person' ? personField(value, entry.title) : definition?.options?.find((o) => o.value === value)?.label ?? value
           parts.push(field(definition?.label ?? key, display))
         }
-        if (includeSensitive) for (const [key, value] of Object.entries(entry.sensitiveFields)) parts.push(field(def.fields.find((f) => f.key === key)?.label ?? key, value))
+        if (includeSensitive) for (const [key, value] of Object.entries(entry.sensitiveFields)) parts.push(field(definitions.find((f) => f.key === key)?.label ?? key, value))
         parts.push(field('Location', entry.locationText), field('Notes', entry.notes), '</dl></div>')
       }
     }

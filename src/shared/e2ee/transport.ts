@@ -84,6 +84,22 @@ export class VaultTransport extends SharingTransport {
     this.names.set(remote.id,content.ring.name)
     return result
   }
+  private async encryptedForWrite(id: string) {
+    const remote = await this.read(id)
+    if ('legacy' in remote) throw new Error('Enable end-to-end encryption in My vaults before saving changes.')
+    return this.current(remote)
+  }
+  async savePlan(id: string, input: Save, file?: File) {
+    return this.save(await this.encryptedForWrite(id), input, file)
+  }
+  async saveWebRecord(id: string, input: { baseRevision: number; change: unknown }, file?: File) {
+    return this.webChange(await this.encryptedForWrite(id), input, file)
+  }
+  async uploadAttachment(id: string, recordId: string, fileId: string, bytes: Uint8Array) {
+    const { remote, content } = await this.encryptedForWrite(id)
+    requireOwner(remote)
+    await this.upload(id, content, recordId, fileId, bytes)
+  }
   private async save(current: Current, input: Save, upload?: File) {
     const { me,remote,content } = current
     requireOwner(remote)
@@ -128,7 +144,7 @@ export class VaultTransport extends SharingTransport {
       throw error
     }
   }
-  private async webChange(current: Current, input: {baseRevision: number; change: unknown}, upload?: File) {
+  private async webChange(current: Current, input: {baseRevision: number; change: unknown}, upload?: File): Promise<SharedVaultView> {
     const {content,remote} = current
     requireOwner(remote)
     if (remote.type !== 'web' || content.ring.private?.plan) throw new Error('Use the current vault editor.')
@@ -255,28 +271,29 @@ export class VaultTransport extends SharingTransport {
     this.names.set(id,content.ring.name)
   }
   override async fetch(path: string, init: RequestInit = {}): Promise<Response> {
+    // Older callers pass an in-memory form. Only a sealed blob may cross the network.
+    if (init.body instanceof FormData) {
+      const plan = path.match(/^\/vaults\/([a-f0-9-]{36})\/(plan|web)$/)
+      if (!plan || init.method !== 'PUT') throw new Error('Unrecognized document upload.')
+      const input = JSON.parse(String(init.body.get('input')))
+      const file = init.body.get('file')
+      if (typeof file === 'string') throw new Error('Choose a file to attach.')
+      return Response.json(plan[2] === 'web'
+        ? await this.saveWebRecord(plan[1], input, file ?? undefined)
+        : await this.savePlan(plan[1], input, file ?? undefined))
+    }
     const file = path.match(/^\/vaults\/([a-f0-9-]{36})\/records\/([a-f0-9-]{36})\/attachments\/([a-f0-9-]{36})$/)
-    const plan = init.body instanceof FormData && path.match(/^\/vaults\/([a-f0-9-]{36})\/(plan|web)$/)
-    if (!file && !plan) return super.fetch(path,init)
-    const id = file ? file[1] : (plan as RegExpMatchArray)[1]
+    if (!file) return super.fetch(path,init)
+    const [, id, recordId, fileId] = file
+    if (init.method === 'PUT') {
+      await this.uploadAttachment(id, recordId, fileId, new Uint8Array(await new Response(init.body).arrayBuffer()))
+      return Response.json({})
+    }
+    if (init.method && init.method !== 'GET') throw new Error('Unsupported attachment operation.')
     const remote = await this.read(id)
-    if ('legacy' in remote) {
-      if (init.method && init.method !== 'GET') throw new Error('Enable end-to-end encryption in My vaults before uploading attachments.')
-      return super.fetch(path,init)
-    }
-    const current = await this.current(remote)
-    if (file) {
-      if (init.method === 'PUT') {
-        requireOwner(remote)
-        await this.upload(id,current.content,file[2],file[3],new Uint8Array(await new Response(init.body).arrayBuffer()))
-        return Response.json({})
-      }
-      return this.download(id,current.content,file[2],file[3])
-    }
-    const data = init.body as FormData
-    const input = JSON.parse(String(data.get('input')))
-    const upload = data.get('file') as File
-    return Response.json(path.endsWith('/web') ? await this.webChange(current,input,upload) : await this.save(current,input,upload))
+    if ('legacy' in remote) return super.fetch(path,init)
+    const { content } = await this.current(remote)
+    return this.download(id, content, recordId, fileId)
   }
   override async request<T>(path: string, method = 'GET', input?: unknown): Promise<T> {
     const result = await this.route(path,method,input)
@@ -310,7 +327,7 @@ export class VaultTransport extends SharingTransport {
     const remote = await this.read(id)
     if ('legacy' in remote) {
       // Never downgrade a protected write to a plaintext API on a server-supplied mode change.
-      if ((method !== 'GET' && ['web','plan','snapshot','delete-web-vault'].includes(tail)) || (method === 'PATCH' && tail.startsWith('records/'))) {
+      if ((method !== 'GET' && ['web','plan','snapshot','file-packages','delete-web-vault'].includes(tail)) || (method === 'PATCH' && tail.startsWith('records/'))) {
         throw new Error('Ask the owner to enable end-to-end encryption in My vaults before making changes.')
       }
       return super.request(path,method,input)

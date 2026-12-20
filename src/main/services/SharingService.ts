@@ -228,8 +228,7 @@ export class SharingService {
           if (uploaded.has(key)) continue
           stillCurrent()
           const bytes = this.vault.getSharingAttachment(attachment.id)
-          const response = await this.transport.fetch(`/vaults/${link.remoteId}/records/${record.id}/attachments/${attachment.id}`, { method: 'PUT', body: new Uint8Array(bytes), signal: AbortSignal.timeout(120000) })
-          if (!response.ok) throw new Error(`Unable to sync attachment ${attachment.name}. Try again.`)
+          await this.transport.uploadAttachment(link.remoteId, record.id, attachment.id, bytes)
           uploaded.add(key)
         }
         stillCurrent()

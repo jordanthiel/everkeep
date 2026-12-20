@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RecentVaultsStore } from '../src/main/repositories/RecentVaultsStore'
+import { getLatestSchemaVersion } from '../src/main/database/migrations'
 import { TEST_ARGON2_PARAMS } from '../src/main/security/EncryptionService'
 import { VaultService } from '../src/main/services/VaultService'
 
@@ -43,8 +44,9 @@ describe('Everkeep vault persistence', () => {
 
     expect(created.filePath).toBe(vaultPath)
     expect(created.metadata.name).toBe('Thiel Family')
-    expect(created.metadata.schemaVersion).toBe(8)
+    expect(created.metadata.schemaVersion).toBe(getLatestSchemaVersion())
     expect(created.metadata.isPasswordProtected).toBe(false)
+    expect(service.getDashboard()).toMatchObject({ topicCounts: { people: 1 }, hasContactProgress: false })
 
     const person = service.createPerson({
       fullName: 'Alex Morgan',
@@ -68,6 +70,7 @@ describe('Everkeep vault persistence', () => {
 
     const reopened = service.openVault({ filePath: vaultPath })
     expect(reopened.metadata.householdName).toBe('Thiel Family')
+    expect(service.getDashboard()).toMatchObject({ topicCounts: { people: 2 }, hasContactProgress: true })
 
     const people = service.listPeople()
     const owner = people.find((p) => p.fullName === 'Jordan Thiel')
@@ -80,6 +83,29 @@ describe('Everkeep vault persistence', () => {
     expect(recent[0]?.filePath).toBe(vaultPath)
 
     service.closeVault()
+  })
+
+  it('keeps onboarding contacts available without starting the plan until a contact is edited', () => {
+    const root = tempDir('everkeep-onboarding-')
+    const filePath = join(root, 'Family.everkeep')
+    const service = new VaultService({ recentStore: new RecentVaultsStore(join(root, 'recent.json')) })
+    try {
+      service.createVault({
+        name: 'Family', filePath, ownerFirstName: 'Alexandra', ownerPreferredName: 'Alex',
+        ownerLastName: 'Taylor', spousePartnerName: ' Casey Taylor '
+      })
+      service.closeVault()
+      service.openVault({ filePath })
+      expect(service.getDashboard()).toMatchObject({ topicCounts: { people: 2 }, hasContactProgress: false })
+      const [owner, spouse] = service.listPeople()
+      expect([owner.fullName, spouse.fullName]).toEqual(['Alex Taylor', 'Casey Taylor'])
+      vi.setSystemTime(Date.parse(spouse.createdAt) + 1000)
+      service.updatePerson({ id: spouse.id, phone: '555-0100' })
+      expect(service.getDashboard()).toMatchObject({ topicCounts: { people: 2 }, hasContactProgress: true })
+    } finally {
+      vi.useRealTimers()
+      service.closeVault()
+    }
   })
 
   it('supports backup archive and restore into a new vault file', async () => {

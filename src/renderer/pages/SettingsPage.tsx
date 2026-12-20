@@ -275,10 +275,10 @@ export function SettingsPage() {
           <h2 className="font-medium text-charcoal-900">About Everkeep</h2>
           <p className="mt-3 text-sm leading-relaxed text-warm-500">{LEGAL_DISCLAIMER}</p>
           <p className="mt-4 text-xs text-warm-400">
-            Everkeep is local-first. Your vault is saved on this computer. If you enable online sharing, records and attachments are uploaded to the sharing service, which encrypts stored information and enforces recipient permissions. Password protection encrypts the entire vault and stored attachments using
-            Argon2id + AES-256-GCM. Older backups and exported reports keep their existing protection.
-            Opening an attachment creates a temporary decrypted copy for the external viewer; Everkeep
-            removes its temporary copy when you lock or close the vault.
+            With end-to-end sharing, your device encrypts records, filenames, and file contents before upload.
+            Each recipient can download files attached to the records you share with them.
+            On this computer, vault protection also encrypts stored attachments. Opening a protected attachment
+            creates a temporary copy for your viewer. Everkeep cleans up these copies when you lock or close the vault.
           </p>
         </section>
       </div>

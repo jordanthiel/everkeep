@@ -1,13 +1,14 @@
 import type { VaultDatabase } from '../database/connection'
+import { VaultRepository } from '../repositories/VaultRepository'
 import type { DashboardAction, DashboardSummary } from '../../shared/types/dashboard'
 
 export class DashboardService {
   constructor(private readonly db: VaultDatabase) {}
 
   getSummary(): DashboardSummary {
-    const peopleCount = this.count('people')
+    const { peopleCount, hasContactProgress } = this.contactProgress()
     const contactsCount = peopleCount
-    const accountsCount = this.count('accounts')
+    const { count: accountsCount } = this.db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE archived_at IS NULL').get() as { count: number }
     const hasExecutor = this.hasRole('executor')
     const hasAttorney = this.hasRole('attorney')
     const hasPasswordManagerHint =
@@ -119,6 +120,7 @@ export class DashboardService {
     for (const row of rows) topicCounts[row.section] = row.count
     return {
       topicCounts,
+      hasContactProgress,
       overallPercent,
       peopleCount,
       contactsCount,
@@ -131,11 +133,22 @@ export class DashboardService {
     }
   }
 
-  private count(table: 'people' | 'contacts' | 'accounts'): number {
-    const row = this.db
-      .prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE archived_at IS NULL`)
-      .get() as { count: number }
-    return row.count
+  private contactProgress() {
+    const metadata = new VaultRepository(this.db).getMetadata()
+    const owner = [metadata?.ownerPreferredName || metadata?.ownerFirstName, metadata?.ownerLastName]
+      .filter(Boolean).join(' ').trim()
+    // Setup creates at most one untouched contact per relationship. Include archived
+    // rows in the total so replacing a setup contact still counts as activity.
+    const row = this.db.prepare(`
+      SELECT COUNT(*) AS total,
+             COUNT(*) FILTER (WHERE archived_at IS NULL) AS active,
+             COUNT(DISTINCT relationship) FILTER (
+               WHERE archived_at IS NULL AND created_at = updated_at
+                 AND ((relationship = 'self' AND full_name = ?) OR (relationship = 'spouse' AND full_name = ?))
+             ) AS untouchedSetup
+      FROM people
+    `).get(owner || null, metadata?.spousePartnerName?.trim() || null) as { total: number; active: number; untouchedSetup: number }
+    return { peopleCount: row.active, hasContactProgress: row.total > row.untouchedSetup }
   }
 
   private hasRole(role: string): boolean {

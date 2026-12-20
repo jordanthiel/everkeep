@@ -6,6 +6,7 @@ import { RecordLoginSchema } from '../../shared/schemas/recordLogin'
 import type { RecordLoginInput } from '../../shared/types/recordLogin'
 import type { VaultSectionId, VaultEntry, CreateVaultEntryInput, UpdateVaultEntryInput } from '../../shared/types/entry'
 import type { PersonRole } from '../../shared/types/person'
+import type { AttachmentRecordType } from '../../shared/types/attachment'
 import type { Account, CreateAccountInput, UpdateAccountInput } from '../../shared/types/account'
 import type { EntryRepository } from '../repositories/EntryRepository'
 import type { AccountRepository } from '../repositories/AccountRepository'
@@ -30,8 +31,7 @@ export class VaultRecords {
     private readonly entries: EntryRepository,
     private readonly protectedVault: boolean,
     private readonly assertCanCreateEntry: () => void,
-    private readonly validateFile: (path: string) => void,
-    private readonly attachFile: (id: string, path: string) => void
+    private readonly attachFile: (id: string, path: string, type: AttachmentRecordType) => void
   ) {}
 
   listAccounts(): Account[] {
@@ -47,7 +47,7 @@ export class VaultRecords {
   }
 
   private assignEntryRoles(entry: VaultEntry) {
-    const fields = getVisibleFields(getSectionDefinition(entry.section), entry.kind ?? '')
+    const fields = getVisibleFields(getSectionDefinition(entry.section), entry.kind ?? '', entry)
     for (const field of fields) {
       if (!field.assignRole) continue
       for (const id of parsePersonIds(entry.fields[field.key])) {
@@ -62,6 +62,7 @@ export class VaultRecords {
       const account = this.accounts.create(input)
       for (const item of input.beneficiaries ?? []) this.assignRole(item.personId, 'beneficiary')
       this.recordLogins().save('account',account.id,input.login,() => this.assertCanCreateEntry())
+      if (input.attachmentPath) this.attachFile(account.id, input.attachmentPath, 'account')
       return {...account,login:this.recordLogins().get('account',account.id)}
     })
   }
@@ -72,6 +73,7 @@ export class VaultRecords {
       const account = this.accounts.update(input)
       for (const item of input.beneficiaries ?? []) this.assignRole(item.personId, 'beneficiary')
       this.recordLogins().save('account',account.id,input.login,() => this.assertCanCreateEntry())
+      if (input.attachmentPath) this.attachFile(account.id, input.attachmentPath, 'account')
       return {...account,login:this.recordLogins().get('account',account.id)}
     })
   }
@@ -114,11 +116,10 @@ export class VaultRecords {
       this.validateEntryLogin(input.section,input.login,input.sensitiveFields)
       this.validateIdentityDates(input.section, input.fields)
       this.assertCanCreateEntry()
-      if (input.attachmentPath) this.validateFile(input.attachmentPath)
       const entry = this.entries.create(input)
       this.assignEntryRoles(entry)
       this.recordLogins().save('entry',entry.id,input.login,() => this.assertCanCreateEntry())
-      if (input.attachmentPath) this.attachFile(entry.id, input.attachmentPath)
+      if (input.attachmentPath) this.attachFile(entry.id, input.attachmentPath, 'entry')
       return this.withLogin(entry)
     })
   }
@@ -132,6 +133,7 @@ export class VaultRecords {
       const entry = this.entries.update(input)
       if (input.fields) this.assignEntryRoles(entry)
       this.recordLogins().save('entry',entry.id,input.login,() => this.assertCanCreateEntry())
+      if (input.attachmentPath) this.attachFile(entry.id, input.attachmentPath, 'entry')
       return this.withLogin(entry)
     })
   }

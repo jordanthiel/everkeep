@@ -69,6 +69,7 @@ export const PERSON_ROLE_OPTIONS: Array<{ value: PersonRole; label: string }> = 
 
 export interface Person extends BaseEntity {
   fullName: string
+  contactType?: string | null
   relationship: PersonRelationship | null
   dateOfBirth: string | null
   phone: string | null
@@ -81,6 +82,7 @@ export interface Person extends BaseEntity {
 
 export interface CreatePersonInput {
   fullName: string
+  contactType?: string | null
   relationship?: PersonRelationship | null
   dateOfBirth?: string | null
   phone?: string | null
@@ -94,6 +96,7 @@ export interface CreatePersonInput {
 
 export interface UpdatePersonInput {
   id: string
+  contactType?: string | null
   fullName?: string
   relationship?: PersonRelationship | null
   dateOfBirth?: string | null

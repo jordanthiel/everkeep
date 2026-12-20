@@ -6,6 +6,8 @@ import { closeDatabase, createDatabase, openDatabase } from '../src/main/databas
 import { getLatestSchemaVersion, migrations } from '../src/main/database/migrations'
 import { getSchemaVersion, runMigrations } from '../src/main/database/migrator'
 import { VaultRepository } from '../src/main/repositories/VaultRepository'
+import { PersonRepository } from '../src/main/repositories/PersonRepository'
+import { contactInput, contactToForm } from '../src/shared/contactForm'
 
 function applyMigrationsThrough(db: ReturnType<typeof createDatabase>, version: number): void {
   const now = new Date().toISOString()
@@ -103,7 +105,7 @@ describe('schema migrations', () => {
 
     const result = runMigrations(db, path)
     expect(result.applied).toContain('004_unify_contacts_into_people')
-    expect(getSchemaVersion(db)).toBe(8)
+    expect(getSchemaVersion(db)).toBe(getLatestSchemaVersion())
 
     const people = db
       .prepare(
@@ -142,6 +144,13 @@ describe('schema migrations', () => {
       .all()
     expect(leftover).toHaveLength(0)
 
+    const repo = new PersonRepository(db)
+    const migrated = repo.getById(jordan!.id)!
+    const draft = contactToForm(migrated)
+    expect(draft.type).toBe('cpa')
+    const saved = repo.update({ id: migrated.id, ...contactInput({ ...draft, relationship: 'sibling', roles: ['attorney'] }, migrated) })
+    expect(saved).toMatchObject({ contactType: 'cpa', relationship: 'sibling', roles: ['attorney', 'cpa'], company: 'Numbers LLC' })
+    expect(contactToForm(saved).type).toBe('cpa')
     closeDatabase(db)
   })
 })

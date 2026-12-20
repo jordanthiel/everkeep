@@ -391,8 +391,49 @@ describe('end-to-end encrypted web and desktop transport', () => {
     expect(db.prepare('SELECT * FROM e2ee_documents').all()).toHaveLength(0)
   })
 
+  it('encrypts document copies before uploading and grants downloads with the selected record', async () => {
+    const traffic: string[] = []
+    const owner = deviceClient(testDevice(), traffic), recipient = deviceClient()
+    await login(owner, 'files-owner@example.com')
+    await login(recipient, 'files-recipient@example.com')
+    const data = snapshot(), [will, account] = data.records
+    will.section = 'Legal & Estate'
+    account.section = 'Financial'
+    account.kind = 'accounts'
+    const { id } = await owner.request<{id: string}>('/web-vaults', 'POST', {requestId: randomUUID(), initial: data})
+    const path = '/vaults/' + id
+    let revision = 1
+    async function attach(record: SharedRecord, name: string, contents: string) {
+      const file = new File([contents], name, { type: 'application/pdf' })
+      const attachment = { id: randomUUID(), name, size: file.size, checksum: createHash('sha256').update(contents).digest('hex') }
+      record.attachments.push(attachment)
+      const saved = await owner.savePlan(id, { baseRevision: revision, snapshot: data }, file)
+      revision = saved.revision
+      return path + '/records/' + record.id + '/attachments/' + attachment.id
+    }
+    const allowed = await attach(will, 'Private signed will.pdf', 'private signed will bytes')
+    const privateFile = await attach(account, 'Private statement.pdf', 'private statement bytes')
+    const grant = { email: 'files-recipient@example.com', scope: { type: 'selected', recordIds: [will.id] }, canEdit: false }
+    await owner.request(path + '/invite', 'POST', { ...grant, requestId: randomUUID() })
+    await recipient.request(path + '/accept', 'POST', {})
+    await owner.request(path + '/grant', 'PATCH', grant)
+    const visible = await recipient.request<SharedVaultView>(path)
+    expect(visible.records.map(r => r.attachments.map(f => f.name))).toEqual([['Private signed will.pdf']])
+    expect(await (await recipient.fetch(allowed)).text()).toBe('private signed will bytes')
+    await expect(recipient.fetch(privateFile)).rejects.toThrow()
+    expect(await (await owner.fetch(privateFile)).text()).toBe('private statement bytes')
+    const stored = [...objects.values()].map(bytes => Buffer.from(bytes).toString()).join('')
+    const persisted = JSON.stringify(db.prepare('SELECT * FROM e2ee_documents').all())
+    for (const value of ['Private signed will.pdf', 'private signed will bytes', 'Private statement.pdf', 'private statement bytes']) {
+      expect(traffic.join('') + stored + persisted).not.toContain(value)
+    }
+    await owner.request(path + '/revoke', 'POST', { email: grant.email })
+    await expect(recipient.fetch(allowed)).rejects.toMatchObject({status: 403})
+  })
+
   it('upgrades an earlier web vault with an attachment and continues editing on the device', async () => {
-    const owner = deviceClient()
+    const traffic: string[] = []
+    const owner = deviceClient(testDevice(), traffic)
     await login(owner,'early-web@example.com')
     const token = owner.session!.token
     const { id } = await (await call('/web-vaults',token,'POST',{requestId:randomUUID(),name:'Previous web vault'})).json()
@@ -403,6 +444,10 @@ describe('end-to-end encrypted web and desktop transport', () => {
     const added = await handler(new Request(url + '/api' + path + '/web',{ method:'PUT',headers:{Authorization:'Bearer ' + token},body:form }))
     expect(added.status).toBe(200)
     const before = await owner.request<SharedVaultView>(path)
+    const writes = traffic.length
+    await expect(owner.savePlan(id, { baseRevision: before.revision, snapshot: before }, new File(['private draft'], 'will.pdf'))).rejects.toThrow('Enable end-to-end encryption')
+    await expect(owner.request(path + '/file-packages', 'POST', { recordIds: [before.records[0].id] })).rejects.toThrow('enable end-to-end encryption')
+    expect(traffic).toHaveLength(writes)
     await owner.upgrade(id)
     const current = await owner.request<SharedVaultView>(path)
     expect(current.records).toEqual(before.records)

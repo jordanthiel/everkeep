@@ -10,6 +10,7 @@ export interface DashboardAction {
 
 export interface DashboardSummary {
   topicCounts: Record<string, number>
+  hasContactProgress: boolean
   overallPercent: number
   peopleCount: number
   contactsCount: number
