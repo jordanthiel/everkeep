@@ -25,31 +25,31 @@
   "rewrites": [
     {
       "source": "/",
-      "destination": "/api/landing?landingPath=/"
+      "destination": "/growth-fallback/home.html"
     },
     {
       "source": "/index.html",
-      "destination": "/api/landing?landingPath=/"
+      "destination": "/growth-fallback/home.html"
     },
     {
       "source": "/family",
-      "destination": "/api/landing?landingPath=/family"
+      "destination": "/growth-fallback/family.html"
     },
     {
       "source": "/estate-planning",
-      "destination": "/api/landing?landingPath=/estate-planning"
+      "destination": "/growth-fallback/estate-planning.html"
     },
     {
       "source": "/legacy",
-      "destination": "/api/landing?landingPath=/legacy"
+      "destination": "/growth-fallback/legacy.html"
     },
     {
       "source": "/household",
-      "destination": "/api/landing?landingPath=/household"
+      "destination": "/growth-fallback/household.html"
     },
     {
       "source": "/emergency-binder",
-      "destination": "/api/landing?landingPath=/emergency-binder"
+      "destination": "/growth-fallback/emergency-binder.html"
     },
     {
       "source": "/admin/growth",
