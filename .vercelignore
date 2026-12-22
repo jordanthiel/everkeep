@@ -38,3 +38,6 @@ website/.vercel/**
 !src/main/services/*.ts
 !src/main/security
 !src/main/security/EncryptionService.ts
+
+!api
+!api/landing.ts

@@ -18,6 +18,7 @@ let db: Database.Database
 let handler: ReturnType<typeof createSharingHandler>
 let mails: { to: string; text: string; key: string }[]
 let objects: Map<string, Uint8Array>
+let environment: SharingEnv
 let failMail = false
 let failUpload = false
 class Statement {
@@ -35,6 +36,7 @@ beforeEach(() => {
     FILES: { put: async (key, value) => { if (failUpload) throw new Error('Failed storage write'); objects.set(key, typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value)) }, get: async key => objects.has(key) ? { arrayBuffer: async () => new Uint8Array(objects.get(key)!).buffer } : null, delete: async key => { objects.delete(key) } },
     PUBLIC_URL: 'https://share.example.com', FROM_EMAIL: 'sharing@example.com', RESEND_API_KEY: '', AUTH_SECRET: 'test-secret-'.repeat(5), VAULT_KEYS: testVaultKeys()
   }
+  environment = env
   handler = createSharingHandler(env, { mail: async (to, _subject, text, key) => { if (failMail) throw new Error('Mail failed'); mails.push({ to, text, key }) } })
 })
 afterEach(() => db.close())
@@ -319,6 +321,29 @@ describe('end-to-end encrypted web and desktop transport', () => {
     const {challengeId} = await client.request<{challengeId:string}>('/auth/request','POST',{email})
     await client.verify(challengeId,email,mails.at(-1)!.text.match(/\b\d{6}\b/)![0])
   }
+  it('records a verified signup, completed vault setup and first committed record without capturing private inputs',async()=>{
+    db.exec(readFileSync('supabase/migrations/20261222031000_growth.sql','utf8').split('ALTER TABLE growth_visitors ENABLE')[0])
+    environment.GROWTH_ENABLED=true
+    const visitor=randomUUID(),owner=deviceClient(),email='growth-fixture@example.org'
+    const send=(name:string)=>call('/growth/events','','POST',{v:1,consent:true,id:randomUUID(),visitor,name,page:'/family',at:Date.now()})
+    await call('/growth/consent','','POST',{v:1,consent:true,visitor,touch:{page:'/family',device:'mobile',source:'family-feed'}})
+    for(const name of ['landing_page_viewed','primary_cta_clicked'])expect((await send(name)).ok).toBe(true)
+    owner.growthVisitor=()=>visitor
+    await login(owner,email)
+    await login(owner,email)
+    await send('onboarding_started')
+    const data=snapshot()
+    const {id}=await owner.request<{id:string}>('/web-vaults','POST',{requestId:randomUUID(),initial:data})
+    expect(db.prepare("SELECT COUNT(*) AS n FROM growth_events WHERE name='activation_completed'").get()).toEqual({n:0})
+    data.records.push({...data.records[0],id:randomUUID(),title:'Private family location'})
+    await owner.savePlan(id,{baseRevision:1,snapshot:data})
+    await expect(owner.savePlan(id,{baseRevision:1,snapshot:data})).rejects.toThrow()
+    await owner.savePlan(id,{baseRevision:2,snapshot:data})
+    const events=db.prepare('SELECT * FROM growth_events ORDER BY at').all() as {name:string}[]
+    for(const name of ['signup_started','signup_completed','onboarding_completed','first_record_created','activation_completed'])expect(events.filter(e=>e.name===name)).toHaveLength(1)
+    expect(JSON.stringify(events)).not.toMatch(/growth-fixture|family location|Care notes|Private letter/)
+    expect(JSON.stringify(events)).not.toContain(id)
+  })
   it('keeps data off the wire, verifies recipients, rotates grants and protects edits',async () => {
     const ownerDevice = testDevice(), traffic: string[] = []
     const owner = deviceClient(ownerDevice,traffic), guest = deviceClient(testDevice(),traffic)

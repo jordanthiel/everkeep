@@ -14,7 +14,8 @@ CREATE TABLE billing_orders (
   payment_intent TEXT NOT NULL,
   email TEXT NOT NULL,
   account_id TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  checkout_reference TEXT
 );
 CREATE INDEX billing_orders_email ON billing_orders(email);
 CREATE INDEX billing_orders_account ON billing_orders(account_id);

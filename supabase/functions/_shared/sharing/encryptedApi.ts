@@ -1,3 +1,4 @@
+import { milestone } from './growth/store.ts'
 import { z } from 'zod'
 import { HttpError, json, body, readBytes } from './http.ts'
 import { DocumentSchema, type Document, ProfileSchema, uuid, isSealed, CipherRecordSchema } from './envelope.ts'
@@ -60,7 +61,7 @@ export async function accountEncryption(env: SharingEnv, user: SharingAccount, p
   const { id, sourceId, type, doc } = z.object({ id: uuid, sourceId: uuid, type: mode, doc: DocumentSchema }).strict().parse(await body(request, maxDoc))
   if (doc.shares.length || !(await readProfile(env.DB, user.id))) throw denied()
   if (type === 'web') await checkLimits(env, user, doc)
-  return env.DB.transaction(async tx => {
+  const response=await env.DB.transaction(async tx => {
     const inserted = await tx.prepare('INSERT INTO vaults(id,source_id,owner_id,name,revision,payload,updated_at) VALUES(?,?,?,?,1,?,?) ON CONFLICT(source_id) DO NOTHING')
       .bind(id, sourceId, user.id, 'Encrypted vault', 'e2ee:' + type, new Date().toISOString()).run()
     if (!inserted.meta.changes) {
@@ -71,6 +72,8 @@ export async function accountEncryption(env: SharingEnv, user: SharingAccount, p
     await tx.prepare('INSERT INTO e2ee_documents VALUES(?,1,?)').bind(id, JSON.stringify(doc)).run()
     return json({ id, revision: 1, existing: false, owner: user, storage: type === 'file' ? 'file' : 'hosted' }, 201)
   })
+  if(type==='web' && response.status===201) await milestone(env,request,user.id,'onboarding_completed')
+  return response
 }
 
 const Write = z.object({
@@ -238,6 +241,7 @@ export async function encryptedVault(env: SharingEnv, user: SharingAccount, acce
   } else if (vault.payload) {
     await Promise.allSettled([env.FILES.delete(vault.payload)])
   }
+  if (vault.payload==='e2ee:web' && action==='save' && state && next.records.length>state.doc.records.length) await milestone(env,request,user.id,'first_record_created')
   return json({ revision: revision + increment, updatedAt: time })
 }
 // Recover space even if the uploading client went offline permanently. Bound

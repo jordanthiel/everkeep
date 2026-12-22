@@ -31,7 +31,7 @@ export default defineConfig(({ mode, command }) => {
       // Match the production host rewrites when previewing the static build.
       server.middlewares.use((req, _res, next) => {
         const url = new URL(req.url || '/', 'http://localhost')
-        if (/^\/vs\/(trustworthy|local-legacy-vault|nokbox)\/?$/.test(url.pathname) || /^\/refunds\/?$/.test(url.pathname)) {
+        if (/^\/(family|estate-planning|legacy|household|emergency-binder|admin\/growth|buy\/success)\/?$/.test(url.pathname) || /^\/vs\/(trustworthy|local-legacy-vault|nokbox)\/?$/.test(url.pathname) || /^\/refunds\/?$/.test(url.pathname)) {
           req.url = `${url.pathname.replace(/\/$/, '')}/index.html${url.search}`
         }
         next()
@@ -45,6 +45,7 @@ export default defineConfig(({ mode, command }) => {
   build: {
     rolldownOptions: {
       input: {
+        growth: fileURLToPath(new URL('./admin/growth/index.html', import.meta.url)),
         website: fileURLToPath(new URL('./index.html', import.meta.url)),
         app: fileURLToPath(new URL('./app/index.html', import.meta.url)),
         share: fileURLToPath(new URL('./share/index.html', import.meta.url))

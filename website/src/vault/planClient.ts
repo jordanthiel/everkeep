@@ -23,6 +23,7 @@ import { DashboardService } from '../../../src/main/services/DashboardService'
 import { useJourneyStore } from '@renderer/state/journeyStore'
 import { client, request, transport, explain } from './api'
 import { openDatabase, snapshot } from './planDatabase'
+import { openVaultCheckout } from '../lib/checkoutTracking'
 
 export type PlanView = SharedVaultView & { ownerPlan?: Plan }
 type Upload = { file: File; checksum: string }
@@ -234,9 +235,7 @@ export class WebPlan {
       getStatus: () => result(() => this.license()),
       openCheckout: () => result(async () => {
         const { url } = await request<{ url: string }>('/billing/checkout')
-        if (new URL(url).origin !== 'https://buy.stripe.com') throw new Error('Checkout is unavailable.')
-        window.open(url, '_blank', 'noopener,noreferrer')
-        return { opened: true }
+        return { opened: openVaultCheckout(url) }
       })
     }
     // Native file paths, updates and desktop activation have no browser routes.

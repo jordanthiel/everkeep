@@ -1,0 +1,132 @@
+.growth-admin {
+  max-width: 1280px;
+  margin: auto;
+  padding: 24px clamp(16px, 4vw, 58px) 70px;
+  font: 16px/1.45 'Source Sans 3', sans-serif;
+  color: #253a30;
+}
+.growth-admin header, .growth-admin nav, .growth-admin .controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+.growth-admin header {
+  align-items: center;
+  border-bottom: 1px solid #b9c5b4;
+  padding-bottom: 16px;
+}
+.growth-admin header h1 {
+  flex: 1;
+}
+.growth-admin h1, .growth-admin h2, .growth-admin h3 {
+  font: 500 34px/1.15 Fraunces, Georgia, serif;
+  margin: 18px 0 10px;
+}
+.growth-admin h2 {
+  font-size: 28px;
+}
+.growth-admin h3 {
+  font-size: 21px;
+}
+.growth-admin input, .growth-admin select, .growth-admin button {
+  border: 1px solid #99aa96;
+  background: #fffdf8;
+  border-radius: 4px;
+  min-height: 40px;
+  padding: 6px 10px;
+  font: inherit;
+  color: inherit;
+  max-width: 100%;
+}
+.growth-admin label {
+  display: grid;
+  gap: 3px;
+  font-size: 15px;
+}
+.growth-admin button[aria-current], .growth-admin button[type='submit'] {
+  background: #294d3a;
+  color: white;
+}
+.growth-admin [role='alert'] {
+  color: #80281f;
+}
+.grid-scroll {
+  overflow: auto;
+  margin: 14px 0;
+}
+.growth-admin table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.growth-admin th, .growth-admin td {
+  padding: 8px;
+  text-align: left;
+  border-bottom: 1px solid #d8ded2;
+  white-space: nowrap;
+}
+.growth-admin th {
+  background: #e9eddf;
+}
+.growth-admin caption {
+  text-align: left;
+  font-weight: 600;
+  padding: 8px 0;
+}
+.growth-admin .test, .growth-admin .editor {
+  border-top: 1px solid #b9c5b4;
+  margin-top: 22px;
+  padding: 12px 0;
+}
+.growth-admin .form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 12px;
+}
+.growth-admin fieldset {
+  margin: 12px 0;
+  border: 1px solid #c9d0c3;
+  padding: 12px;
+}
+.growth-admin fieldset > label:has(input[type='checkbox']) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 13px;
+}
+.growth-admin fieldset input[type='checkbox'] {
+  min-height: 18px;
+  width: 18px;
+}
+.growth-admin .preview {
+  max-height: 460px;
+  overflow: auto;
+  border: 1px solid #cad3c4;
+}
+.growth-admin summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+.growth-admin .bars {
+  max-width: 720px;
+  list-style: none;
+  margin-top: 16px;
+}
+.bars li {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) 2fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.bars meter {
+  width: 100%;
+  height: 20px;
+}
+
+.growth-admin iframe.preview {
+  width: 100%;
+  height: 460px;
+  background: #faf8f2;
+}

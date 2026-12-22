@@ -1,3 +1,4 @@
+import { reconcile, syncLock } from './growth/store.ts'
 import { z } from 'zod'
 import type { SharingEnv } from './ports.ts'
 import type { SharingAccount } from './schema.ts'
@@ -7,6 +8,7 @@ export class BillingError extends Error {
 }
 const emailSchema = z.string().trim().email().max(200).transform(email => email.toLowerCase())
 const stripeId = z.string().max(255).regex(/^[a-z]+_[A-Za-z0-9_]+$/)
+const checkoutReference = z.string().uuid()
 
 export async function stripeWebhook(env: SharingEnv, payload: string, header: string | null) {
   if (!env.STRIPE_WEBHOOK_SECRET || !env.STRIPE_SECRET_KEY || !env.STRIPE_LIFETIME_PRICE_ID) throw new BillingError(503, 'Payments are not configured.')
@@ -24,13 +26,23 @@ export async function stripeWebhook(env: SharingEnv, payload: string, header: st
   if (!verified) throw new BillingError(400, 'Invalid Stripe signature.')
   let parsed: unknown
   try { parsed = JSON.parse(payload) } catch { throw new BillingError(400, 'Invalid event.') }
-  const event = z.object({ id: stripeId, type: z.string(), livemode: z.boolean(), data: z.object({ object: z.record(z.unknown()) }) }).parse(parsed)
+  const event = z.object({ id: stripeId, type: z.string(), created: z.number().int().nonnegative().optional(), livemode: z.boolean(), data: z.object({ object: z.record(z.unknown()) }) }).parse(parsed)
   if (event.livemode !== (env.STRIPE_LIVEMODE ?? true)) throw new BillingError(400, 'Stripe mode does not match this service.')
   if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
     const payment = stripeId.parse(event.data.object.payment_intent)
     if (event.type === 'charge.refunded' && !(Number(event.data.object.amount_refunded) > 0)) return { received: true }
     // A tombstone also handles a refund/dispute arriving before the checkout webhook.
     await env.DB.prepare('INSERT INTO billing_payment_blocks(payment_intent,reason) VALUES(?,?) ON CONFLICT(payment_intent) DO NOTHING').bind(payment, event.type).run()
+    if (env.GROWTH_ENABLED && event.type === 'charge.refunded') {
+      const cents = z.number().int().positive().parse(event.data.object.amount_refunded)
+      const currency = z.string().regex(/^[a-z]{3}$/i).parse(event.data.object.currency).toUpperCase()
+      await env.DB.transaction(async db => {
+        await syncLock(db, 'payment/' + payment)
+        await db.prepare('INSERT INTO billing_refund_totals(payment_intent,cumulative,currency,at) VALUES(?,?,?,?) ON CONFLICT DO NOTHING').bind(payment, cents, currency, event.created ? event.created * 1000 : Date.now()).run()
+        const order = await db.prepare('SELECT checkout_reference FROM billing_orders WHERE payment_intent=?').bind(payment).first<{checkout_reference:string|null}>()
+        if (order?.checkout_reference) await reconcile(db, order.checkout_reference)
+      })
+    }
     return { received: true }
   }
   if (!['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) return { received: true }
@@ -43,16 +55,44 @@ export async function stripeWebhook(env: SharingEnv, payload: string, header: st
     id: stripeId, livemode: z.boolean(), mode: z.string(), payment_status: z.string(), status: z.string().nullable(),
     payment_intent: stripeId.nullable(), created: z.number().int().nonnegative(),
     customer_details: z.object({ email: z.string().nullable() }).nullable(),
+    client_reference_id: z.string().nullish(), amount_total: z.number().int().nonnegative().nullish(), currency: z.string().regex(/^[a-z]{3}$/i).nullish(),
     line_items: z.object({ has_more: z.boolean(), data: z.array(z.object({ quantity: z.number().nullable(), price: z.object({ id: z.string() }).nullable() })) })
   }).parse(await response.json())
   if (session.id !== id || session.livemode !== (env.STRIPE_LIVEMODE ?? true)) throw new BillingError(400, 'Payment does not match the event.')
-  if (session.mode !== 'payment' || session.status !== 'complete' || session.payment_status !== 'paid' || !session.payment_intent) return { received: true }
+  if (session.mode !== 'payment' || session.status !== 'complete') return { received: true }
   if (session.line_items.has_more || session.line_items.data.length !== 1 || session.line_items.data[0].price?.id !== env.STRIPE_LIFETIME_PRICE_ID || session.line_items.data[0].quantity !== 1) return { received: true }
-  const email = emailSchema.parse(session.customer_details?.email)
-  await env.DB.prepare('INSERT INTO billing_orders(session_id,payment_intent,email,created_at) VALUES(?,?,?,?) ON CONFLICT(session_id) DO NOTHING')
-    .bind(session.id, session.payment_intent, email, new Date(session.created * 1000).toISOString()).run()
+  const reference = session.client_reference_id?.startsWith('ek_') ? checkoutReference.safeParse(session.client_reference_id.slice(3)) : null
+  const paid = session.payment_status === 'paid' && Boolean(session.payment_intent)
+  const lookup = reference?.success ? reference.data : null
+  // Finish the entitlement first. Stripe can retry reporting without delaying access.
+  if (paid) {
+    const email = emailSchema.parse(session.customer_details?.email)
+    await env.DB.prepare('INSERT INTO billing_orders(session_id,payment_intent,email,created_at,checkout_reference) VALUES(?,?,?,?,?) ON CONFLICT(session_id) DO NOTHING')
+      .bind(session.id, session.payment_intent, email, new Date(session.created * 1000).toISOString(), lookup).run()
+  }
+  if (env.GROWTH_ENABLED && (lookup || paid)) {
+    const at = event.created ? event.created * 1000 : Date.now()
+    await env.DB.transaction(async db => {
+      if (paid) {
+        await syncLock(db, 'payment/' + session.payment_intent)
+        await db.prepare('UPDATE billing_orders SET paid_at=COALESCE(paid_at,?),paid_cents=?,paid_currency=? WHERE session_id=?')
+          .bind(at, session.amount_total ?? null, session.currency?.toUpperCase() ?? null, session.id).run()
+      }
+      if (lookup) {
+        await db.prepare(
+          'INSERT INTO billing_growth_checkouts(session_id,reference,completed_at) VALUES(?,?,?) ' +
+          'ON CONFLICT(session_id) DO UPDATE SET completed_at=CASE WHEN excluded.completed_at<billing_growth_checkouts.completed_at ' +
+          'THEN excluded.completed_at ELSE billing_growth_checkouts.completed_at END'
+        ).bind(session.id, lookup, at).run()
+        await reconcile(db, lookup)
+      }
+    })
+  }
   return { received: true }
 }
+
+// A browser can claim only rows the verified Stripe webhook already wrote.
+// A repeated redirect, concurrent tab, or replayed webhook cannot report them twice.
 
 export async function accountEntitlement(env: SharingEnv, user: SharingAccount) {
   // Claim website purchases only after email verification. Once claimed, ownership follows

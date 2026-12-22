@@ -5,13 +5,21 @@ export class SharingRequestError extends Error { constructor(message: string, re
 /** Auth tokens only. Vault records, passwords and packet contents are never persisted here. */
 export class SharingTransport {
   session: SharingSession | null = null
+  growthVisitor?: () => string | undefined
+  private growthHeaders(path: string, method?: string): Record<string, string> {
+    if (!this.growthVisitor || !method || method === 'GET') return {}
+    const milestone = ['/auth/request', '/auth/verify', '/web-vaults', '/e2ee/create'].includes(path) ||
+      /^\/vaults\/[a-f0-9-]+\/(?:e2ee|plan|web)$/.test(path)
+    const id = milestone ? this.growthVisitor() : undefined
+    return id ? { 'X-Everkeep-Growth': id } : {}
+  }
   private generation = 0
   private refreshing: Promise<void> | null = null
   constructor(readonly url: string, private readonly onSession: (session: SharingSession | null) => void, saved?: unknown, private readonly fetcher: typeof fetch = fetch.bind(globalThis)) { if (saved) { const result = SessionSchema.safeParse(saved); if (result.success) this.session = result.data } }
   setSession(value: unknown) { this.session = value ? SessionSchema.parse(value) : null; this.generation++; this.onSession(this.session) }
   private async raw(path: string, method: string, input?: unknown) {
     if (!this.url) throw new Error('Online sharing is not configured for this build.')
-    return this.fetcher(`${this.url}/api${path}`, { method, headers: { 'Content-Type': 'application/json', ...(this.session ? { Authorization: `Bearer ${this.session.token}` } : {}) }, body: input === undefined ? undefined : JSON.stringify(input), signal: AbortSignal.timeout(30000) })
+    return this.fetcher(`${this.url}/api${path}`, { method, headers: { 'Content-Type': 'application/json', ...this.growthHeaders(path,method), ...(this.session ? { Authorization: `Bearer ${this.session.token}` } : {}) }, body: input === undefined ? undefined : JSON.stringify(input), signal: AbortSignal.timeout(30000) })
   }
   private async readJson(response: Response) {
     try { return await response.json() } catch {
@@ -35,7 +43,7 @@ export class SharingTransport {
     if (!this.url) throw new Error('Online sharing is not configured for this build.')
     if (this.session && this.session.expiresAt < Date.now() + 30000) await this.refresh()
     let generation = this.generation
-    const send = () => this.fetcher(`${this.url}/api${path}`, { ...init, headers: { ...init.headers, ...(this.session ? { Authorization: `Bearer ${this.session.token}` } : {}) } })
+    const send = () => this.fetcher(`${this.url}/api${path}`, { ...init, headers: { ...init.headers, ...this.growthHeaders(path,init.method), ...(this.session ? { Authorization: `Bearer ${this.session.token}` } : {}) } })
     let response = await send()
     if (generation !== this.generation) throw new Error('Your sharing session changed. Try again.')
     if (response.status === 401 && this.session?.refreshToken) { await this.refresh(); generation = this.generation; response = await send() }

@@ -2,11 +2,20 @@
   "redirects": [
     {
       "source": "/:path(.*)",
-      "has": [{ "type": "host", "value": "everkeep-sepia.vercel.app" }],
+      "has": [
+        {
+          "type": "host",
+          "value": "everkeep-sepia.vercel.app"
+        }
+      ],
       "destination": "https://www.useeverkeep.com/:path",
       "permanent": false
     },
-    { "source": "/app", "destination": "/app/", "permanent": true },
+    {
+      "source": "/app",
+      "destination": "/app/",
+      "permanent": true
+    },
     {
       "source": "/share",
       "destination": "/share/",
@@ -14,14 +23,49 @@
     }
   ],
   "rewrites": [
-    { "source": "/app/", "destination": "/app/index.html" },
+    {
+      "source": "/",
+      "destination": "/api/landing?landingPath=/"
+    },
+    {
+      "source": "/index.html",
+      "destination": "/api/landing?landingPath=/"
+    },
+    {
+      "source": "/family",
+      "destination": "/api/landing?landingPath=/family"
+    },
+    {
+      "source": "/estate-planning",
+      "destination": "/api/landing?landingPath=/estate-planning"
+    },
+    {
+      "source": "/legacy",
+      "destination": "/api/landing?landingPath=/legacy"
+    },
+    {
+      "source": "/household",
+      "destination": "/api/landing?landingPath=/household"
+    },
+    {
+      "source": "/emergency-binder",
+      "destination": "/api/landing?landingPath=/emergency-binder"
+    },
+    {
+      "source": "/admin/growth",
+      "destination": "/admin/growth/index.html"
+    },
+    {
+      "source": "/app/",
+      "destination": "/app/index.html"
+    },
     {
       "source": "/share/",
       "destination": "/share/index.html"
     },
     {
       "source": "/buy/success",
-      "destination": "/index.html"
+      "destination": "/buy/success/index.html"
     },
     {
       "source": "/vs/trustworthy",
@@ -39,5 +83,10 @@
       "source": "/refunds",
       "destination": "/refunds/index.html"
     }
-  ]
+  ],
+  "functions": {
+    "api/landing.ts": {
+      "includeFiles": "website/dist/landing-shell.html"
+    }
+  }
 }

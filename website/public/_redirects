@@ -5,5 +5,11 @@
 /app /app/ 301
 /app/ /app/index.html 200
 /share/ /share/index.html 200
-/buy/success  /index.html  200
+/buy/success /buy/success/index.html 200
+/family /family/index.html 200
+/estate-planning /estate-planning/index.html 200
+/legacy /legacy/index.html 200
+/household /household/index.html 200
+/emergency-binder /emergency-binder/index.html 200
+/admin/growth /admin/growth/index.html 200
 /*    /index.html   200

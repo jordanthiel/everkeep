@@ -7,6 +7,8 @@ const required = (name: string) => { const value = Deno.env.get(name); if (!valu
 const url = required('SUPABASE_URL')
 const sql = postgres(Deno.env.get('SHARING_DATABASE_URL') || required('SUPABASE_DB_URL'), { prepare: false, max: 1 })
 const handler = createSharingHandler({
+  GROWTH_ENABLED: (Deno.env.get('GROWTH_ENABLED') ?? 'true') === 'true',
+  GROWTH_ADMIN_IDS: Deno.env.get('GROWTH_ADMIN_IDS'),
   STRIPE_WEBHOOK_SECRET: Deno.env.get('STRIPE_WEBHOOK_SECRET'),
   STRIPE_SECRET_KEY: Deno.env.get('STRIPE_SECRET_KEY'),
   STRIPE_LIFETIME_PRICE_ID: Deno.env.get('STRIPE_LIFETIME_PRICE_ID'),

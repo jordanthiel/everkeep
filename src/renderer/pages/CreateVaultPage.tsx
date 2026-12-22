@@ -15,6 +15,7 @@ import { cn } from '@renderer/lib/utils'
 type Step = 1 | 2 | 3
 
 interface CloudSetup {
+  heading?: import('react').ReactNode
   account: Account
   create: (input: import('@shared/types/vault').CreateVaultInput) => Promise<void>
   back: () => void
@@ -145,7 +146,7 @@ export function CreateVaultPage({ cloud }: { cloud?: CloudSetup }) {
 
         {step === 1 && (
           <div>
-            <h1 className="font-display text-3xl font-medium text-charcoal-900">About you</h1>
+            <h1 className="font-display text-3xl font-medium text-charcoal-900">{cloud?.heading ?? 'About you'}</h1>
             <p className="mt-2 text-warm-500">
               This starts your household in Contacts. Use the name you go by — legal names and IDs
               like a passport go in Identity after the vault is created, so you won’t type them twice.

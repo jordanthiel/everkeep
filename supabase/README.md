@@ -150,3 +150,7 @@ The owner client seals a fresh independent key per record on each owner write an
 Older data needs a deliberate upgrade on the owner's device, which must have access to the original data. Updated clients can read earlier vaults, but they require the upgrade before writing hosted content. This prevents a server-supplied format change from silently routing a protected save through the plaintext API. Update every client first and preserve a tested backup. From **My vaults** or **Shared vaults**, choose **Enable end-to-end encryption**. Save the recovery key. The device reads the original vault through its authorized API, encrypts and verifies the new content, and preserves existing local-file unlock and recipient package keys. The final transaction checks the revision and the inventory of stored keys, replaces the old registration data and retires its managed key. Failed preflight leaves the previous registration available. Verify access and approve recipients again. An older backup may still contain data and keys from the previous model. The change cannot retroactively protect copies already obtained.
 
 Run `npm test`, `npm run test:sharing`, `npm run typecheck` and `npm run lint`. Test a restore on a second device and verify recipient removal before broad release. Back up encrypted profiles, documents, registrations, memberships and Storage together. A service backup alone cannot recover an end-to-end encrypted account.
+
+## Growth reporting
+
+See [growth configuration, retention and reporting](../website/GROWTH.md).

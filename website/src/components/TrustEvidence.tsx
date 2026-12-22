@@ -1,13 +1,4 @@
-import type { Downloads } from '../config/downloads'
 import { testimonials } from '../content/trust'
-
-export function ReleaseEvidence({ downloads }: { downloads: Downloads }) {
-  if (downloads.downloadCount === null || downloads.downloadCount === 0) return null
-  return <a href={downloads.releases} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full border border-forest-700/20 bg-ivory-50 px-4 py-2 text-sm text-forest-700">
-    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-forest-500" />
-    Latest release downloaded {downloads.downloadCount.toLocaleString('en-US')} times
-  </a>
-}
 
 export function Testimonials() {
   if (!testimonials.length) return null

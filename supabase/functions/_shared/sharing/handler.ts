@@ -1,3 +1,5 @@
+import { growthRoute } from './growth/routes.ts'
+import { consentedId, milestone, signupStarted } from './growth/store.ts'
 import { HttpError, json, body, readBytes } from './http.ts'
 import { isSealed, isFile } from './envelope.ts'
 import { accountEncryption, encryptedVault, encryptedDocument } from './encryptedApi.ts'
@@ -150,6 +152,7 @@ async function changeWebVault(env: SharingEnv, user: User, vault: Vault, request
   // A cleanup outage must not turn a committed save into a retry and duplicate records.
   const cleanup = await Promise.allSettled([audit(env, id, user.email, change.action, recordId), ...[vault.payload, ...removed].map(key => env.FILES.delete(key))])
   if (cleanup.some(result => result.status === 'rejected')) console.error('Web vault post-commit cleanup failed')
+  if (change.action==='save' && !change.id) await milestone(env,request,user.id,'first_record_created')
   return json({ ...data, id, role: 'owner', scope: { type: 'all' }, storage: 'hosted', revision: baseRevision + 1, updatedAt })
 }
 async function savePlan(env: SharingEnv, user: User, vault: Vault, request: Request) {
@@ -222,6 +225,7 @@ async function savePlan(env: SharingEnv, user: User, vault: Vault, request: Requ
   const removed = prior.filter(file => !active.has(file.id))
   const cleanup = await Promise.allSettled([audit(env, id, user.email, 'updated plan'), env.FILES.delete(vault.payload), ...removed.map(file => env.FILES.delete(key(file)))])
   if (cleanup.some(item => item.status === 'rejected')) console.error('Web plan cleanup failed')
+  if (next.records.some(item=>!old.has(item.id) && item.kind!=='handoff')) await milestone(env,request,user.id,'first_record_created')
   return json({ revision: baseRevision + 1, updatedAt })
 }
 export function createSharingHandler(env: SharingEnv, dependencies: { mail?: (to: string, subject: string, text: string, key: string, html?: string) => Promise<void> } = {}) {
@@ -244,12 +248,17 @@ export function createSharingHandler(env: SharingEnv, dependencies: { mail?: (to
       if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32 || !env.VAULT_KEYS) throw new HttpError(503, 'Sharing service is not configured.')
       const origin = request.headers.get('Origin')
       if (origin && origin !== new URL(env.PUBLIC_URL).origin) throw new HttpError(403, 'Origin not allowed.')
+      if (path.startsWith('/api/growth/')) return await growthRoute(env,request,path,()=>currentUser(env,request),limit)
       if (path === '/api/billing/webhook' && request.method === 'POST') return json(await stripeWebhook(env, new TextDecoder().decode(await readBytes(request, 1024 * 1024)), request.headers.get('stripe-signature')))
       if (path === '/api/config' && request.method === 'GET') return json({ portalUrl: env.PUBLIC_URL, capabilities: ['file-sharing-v1', 'owner-vault-v1', 'e2ee-v1', ...(env.STRIPE_WEBHOOK_SECRET && env.STRIPE_SECRET_KEY && env.STRIPE_LIFETIME_PRICE_ID && env.STRIPE_PAYMENT_LINK_URL ? ['email-billing-v1'] : [])] })
       if (path === '/api/auth/request' && request.method === 'POST') {
         const { email } = z.object({ email: emailSchema }).parse(await body(request, 2000))
         await limit(env, `email:${await digest(email)}`, 5, 15 * 60000)
         await env.AUTH.requestCode(email)
+        if(env.GROWTH_ENABLED && consentedId(request)){
+          const known=await env.DB.prepare('SELECT 1 FROM users WHERE email=?').bind(email).first().catch(()=>true)
+          if(!known)await signupStarted(env,request)
+        }
         return json({ challengeId: crypto.randomUUID() })
       }
       if (path === '/api/auth/verify' && request.method === 'POST') {
@@ -257,7 +266,10 @@ export function createSharingHandler(env: SharingEnv, dependencies: { mail?: (to
         await limit(env, `verify:${await digest(input.email)}`, 15, 15 * 60000)
         const session = await env.AUTH.verifyCode(input.email, input.code)
         // Account identities come from Supabase Auth, never from contact/subject records.
-        await env.DB.prepare('INSERT INTO users(id,email) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET email=excluded.email').bind(session.account.id, session.account.email).run()
+        const { id, email } = session.account
+        const inserted = await env.DB.prepare('INSERT INTO users(id,email) VALUES(?,?) ON CONFLICT(id) DO NOTHING').bind(id, email).run()
+        if (!inserted.meta.changes) await env.DB.prepare('UPDATE users SET email=? WHERE id=? AND email<>?').bind(email, id, email).run()
+        await milestone(env,request,id,inserted.meta.changes===1?'signup_completed':'signin')
         return json(session)
       }
       if (path === '/api/auth/link' && request.method === 'POST') {
@@ -312,6 +324,7 @@ export function createSharingHandler(env: SharingEnv, dependencies: { mail?: (to
         const id = crypto.randomUUID()
         await registerSnapshot(env, id, input.requestId, user.id, { records: [], ...input.initial, name: input.name, origin: 'web' })
         await audit(env, id, user.email, 'created web vault')
+        await milestone(env,request,user.id,'onboarding_completed')
         return json({ id }, 201)
       }
       if (path === '/api/vaults' && request.method === 'POST') {
@@ -538,7 +551,7 @@ export function createSharingHandler(env: SharingEnv, dependencies: { mail?: (to
     const origin = request.headers.get('Origin')
     const allowedOrigin = new URL(env.PUBLIC_URL).origin
     if (origin && origin !== allowedOrigin) return json({ error: 'Origin not allowed.' }, 403)
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': allowedOrigin, 'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,OPTIONS', 'Access-Control-Allow-Headers': 'authorization,content-type,x-everkeep-client', 'Access-Control-Max-Age': '600', Vary: 'Origin' } })
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': allowedOrigin, 'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,OPTIONS', 'Access-Control-Allow-Headers': 'authorization,content-type,x-everkeep-client,x-everkeep-growth', 'Access-Control-Max-Age': '600', Vary: 'Origin' } })
     const response = await handle(request)
     response.headers.set('Access-Control-Allow-Origin', allowedOrigin)
     response.headers.set('Access-Control-Expose-Headers', 'Content-Disposition')

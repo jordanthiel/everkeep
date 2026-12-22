@@ -1,3 +1,5 @@
+import { track } from '../growth/client'
+import { FlowTitle } from '../growth/FlowTitle'
 import { WelcomeLayout } from '@renderer/components/layout/WelcomeLayout'
 import { EverkeepMark } from '@renderer/components/brand/EverkeepMark'
 import { Input } from '@renderer/components/ui/Input'
@@ -50,7 +52,7 @@ function SignIn({ onAccount, notice }: { onAccount: (account: SharingAccount) =>
   }
   return <WelcomeLayout>
     <form className="mx-auto mt-8 max-w-md space-y-4 rounded-2xl border border-warm-200 bg-ivory-50 p-5 shadow-soft sm:p-7" onSubmit={submit}>
-      <h2 className="font-display text-2xl">{challenge ? 'Check your email' : 'Open your web vault'}</h2>
+      <h2 className="font-display text-2xl">{challenge ? 'Check your email' : <FlowTitle surface="signup" fallback="Open your web vault"/>}</h2>
       <p className="text-warm-500">{challenge ? <>Enter the six-digit code sent to <strong className="break-all">{email}</strong>.</> : 'Sign in or create an account with your email. Your records and files are encrypted and saved online.'}</p>
       {notice && !challenge && <p role="status">{notice}</p>}
       {!transport.url ? <p role="alert" className="text-red-800">Web vaults are unavailable on this site. Try again later or use the desktop app.</p> : <>
@@ -60,7 +62,7 @@ function SignIn({ onAccount, notice }: { onAccount: (account: SharingAccount) =>
         <Button type="submit" className="w-full" size="lg" disabled={busy}>{busy ? 'Please wait…' : challenge ? 'Verify and continue' : 'Email me a code'} <ArrowRight className="h-4 w-4" /></Button>
         {challenge && <Button variant="ghost" type="button" disabled={busy} onClick={() => { setCode(''); setError(''); setChallenge('') }}>Change email or request another code</Button>}
       </>}
-      <p className="text-sm text-warm-500">Everkeep’s service processes your records when you use your vault. Internet access is required.</p>
+      <p className="text-sm text-warm-500">New vaults encrypt your records on your device. Internet access is required. <a className="underline" href="/#analytics-settings">Analytics settings</a>.</p>
     </form>
     <p className="mt-6 text-center text-sm text-warm-500">Prefer to keep your records on your computer? <a className="underline" href="/#download">Download Everkeep</a></p>
   </WelcomeLayout>
@@ -170,13 +172,13 @@ export function VaultHome() {
   }, [open])
   if (checking) return <Frame><main className="wrap home" role="status">Checking your session…</main></Frame>
   if (!account) return <SignIn onAccount={setAccount} notice={notice}/>
-  if (creating) return <MemoryRouter><CreateVaultPage cloud={{ account, back, create: async input => {
+  if (creating) return <MemoryRouter><CreateVaultPage cloud={{ heading:<FlowTitle surface="onboarding" fallback="About you"/>, account, back, create: async input => {
     const initial = await (await import('./planDatabase')).initialPlan(input, requestId.current)
     const result = await request<{id: string}>('/web-vaults', 'POST', { name: input.name, requestId: requestId.current, initial })
     open(result.id)
   } }} /></MemoryRouter>
   if (view?.ownerPlan) return <Suspense fallback={<p className="p-8">Opening your vault…</p>}><PlanApp key={id} view={view} account={account} back={back} signOut={signOut} /></Suspense>
-  if (!id) return <VaultIndex account={account} signOut={signOut} onOpen={open} onCreate={() => { requestId.current = crypto.randomUUID(); setCreating(true) }} />
+  if (!id) return <VaultIndex account={account} signOut={signOut} onOpen={open} onCreate={() => { track('onboarding_started'); requestId.current = crypto.randomUUID(); setCreating(true) }} />
   return <Frame account={account} signOut={signOut}>
     {view ?
       <Vault key={id} initial={view} account={account} back={() => open('')}/> :

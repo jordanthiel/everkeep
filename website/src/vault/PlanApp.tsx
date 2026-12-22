@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { observe, track } from '../growth/client'
+import { useEffect, useState, useRef } from 'react'
 import { createHashRouter, createRoutesFromElements, Navigate, Route, RouterProvider, Link } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AccountPurchasePanel } from '@renderer/components/license/AccountPurchasePanel'
@@ -19,6 +20,8 @@ interface Actions { back: () => void; signOut: () => Promise<void> }
 
 function Storage({ plan, back, signOut, backup = false }: Actions & { plan: WebPlan; backup?: boolean }) {
   const [name, setName] = useState(plan.view.name)
+  const upgrade=useRef<HTMLDivElement>(null)
+  useEffect(()=>{if(upgrade.current && !backup)return observe(upgrade.current,()=>track('upgrade_viewed'))},[backup])
   const [confirm, setConfirm] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -35,9 +38,10 @@ function Storage({ plan, back, signOut, backup = false }: Actions & { plan: WebP
         <h2 className="font-display text-xl">My account</h2>
         <p className="break-words">{plan.account.email}</p>
         <p className="text-warm-500">Sign in with this email on another device. For an end-to-end encrypted vault, you’ll also need your recovery key.</p>
+        <a className="underline" href="/#analytics-settings">Analytics settings</a>
         <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={back}>My vaults</Button><Button disabled={busy} variant="secondary" onClick={() => void signOut()}>Sign out</Button></div>
       </div>
-      <div className="rounded-xl border border-warm-200 bg-ivory-50 p-5">
+      <div ref={upgrade} className="rounded-xl border border-warm-200 bg-ivory-50 p-5">
         <h2 className="font-display text-xl">Everkeep Lifetime</h2>
         <AccountPurchasePanel signedIn />
       </div>

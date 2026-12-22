@@ -140,27 +140,8 @@ React Renderer
 
 Sensitive vault contents are never transmitted to a backend. Password encryption lands in Step 4.
 
-## Product analytics (Segment → Mixpanel)
+## Analytics
 
-Website funnel events and desktop usage events route through Segment. No direct Mixpanel SDK is installed. Tracking stays disabled when a Segment source write key is absent.
+The website uses optional first-party growth analytics in Supabase. The event contract, privacy controls, acquisition dashboard, experiments and Stripe reconciliation are documented in the [growth runbook](website/GROWTH.md).
 
-### Activation
-
-1. Create or select a JavaScript website source and a Node.js desktop source in Segment. Copy their **write keys** from Sources → Settings. These are different from a Mixpanel token.
-2. Set `VITE_SEGMENT_WRITE_KEY` in the website build environment (or `website/.env.local`). Set `EVERKEEP_SEGMENT_WRITE_KEY` in the desktop build environment (or root `.env.local`) and as a GitHub Actions repository variable for both desktop release workflows. Desktop release tracking is disabled in version 0.4.8. A future release must explicitly set `desktopAnalytics` to `true` in `package.json` and supply the source key to enable it. Rebuild each application after changing its key. Packaged desktop builds ignore runtime overrides. Use separate test sources for local verification. Website development tracking additionally requires `VITE_ANALYTICS_IN_DEV=true`.
-3. Connect both sources to a **Mixpanel (Actions)** destination in Segment, using project token `4296202df97d04b162f664f04b1c702a`. Use cloud delivery. Map Track calls to Mixpanel events and Identify calls to user profiles. Ensure event names and properties pass through unchanged and use the Actions destination's Simplified ID Merge mappings for Segment `userId` and `anonymousId`. Do not create a second direct Mixpanel pipeline.
-4. Trigger events with a test source: open the landing page, play the demo, click a download, and click Buy Lifetime; open desktop, sign in, create a vault, and save a record. Check the Segment source debugger, then Mixpanel Live View for matching names, properties, and identities. Ingestion is **not verified** until events appear there.
-
-Destination documentation: https://www.twilio.com/docs/segment/connections/destinations/catalog/actions-mixpanel
-
-### Tracking contract
-
-- Website: `website_viewed` once per document load; `demo_started` once per video element; `demo_completed` on video completion; `download_clicked` with platform, architecture and hero/footer placement; `checkout_started` on the purchase link with displayed USD price; `checkout_return_viewed` on the success page. Returning to the success URL does **not** prove payment, so it is never recorded as a purchase. Verified revenue needs Stripe webhook tracking separately.
-- Website attribution: only `utm_source`, `utm_medium`, and `utm_campaign` (up to 100 characters each), plus the referrer origin. URLs and referrers exclude query strings and fragments. Events contain `platform=web`. Segment's anonymous browser identity joins the website funnel within that browser.
-- Desktop: `app_opened` once per process start; `sign_in_completed` after successful email verification; `vault_created` after successful local creation; `vault_opened` after successful open; `record_saved` after successful entry, person, financial-account, contact or digital-account creation/update. Record events carry only `record_kind` and `operation`. All desktop events carry `platform=desktop`, `os`, and `app_version`. Failed operations and canceled dialogs do not produce success events.
-- Desktop identities: a random anonymous ID persists in the app data directory. Verified account UUIDs identify users on sign-in and session restore, without names or email traits. Logout/account switching rotates anonymous identity. No vault IDs, paths, names, field values, passwords, attachment contents or emails are tracked.
-- Website anonymous users and signed-in desktop users are not automatically joined across the download/install boundary. No account signup event is invented from repeated email verification. Cross-platform attribution and first-time signup tracking require an explicit account-level bridge/backend event.
-- User confirmed no EU/California audience for this Quick Start; no new consent prompt is added. Revisit initialization gating if the audience or consent policy changes.
-- Offline/network failures are best effort and never prevent vault operations. Desktop flushes queued events for at most 1.5 seconds on quit; this is not a durable offline queue. Website delivery uses fetch keepalive for navigation events.
-
-Implementation: `website/src/lib/analytics.ts`, `src/main/services/AnalyticsService.ts`, successful desktop IPC handlers, and the desktop sharing session callback. Validate with `npx vitest run tests/analytics.test.ts tests/marketing-analytics.test.ts`, both builds, typecheck and lint. Keep future events explicitly named and minimize their properties.
+Desktop usage analytics remain controlled by the release's `desktopAnalytics` flag and `EVERKEEP_SEGMENT_WRITE_KEY`. Version 0.4.8 has desktop tracking disabled. An enabled desktop release uses the existing Segment source and Mixpanel Actions destination. The desktop contract covers process starts, verified sign-in, successful vault create/open and successful record saves. Save events include only the record kind and operation. The app rotates its random identity on logout and flushes for up to 1.5 seconds on quit. See [AnalyticsService.ts](src/main/services/AnalyticsService.ts) and [analytics.test.ts](tests/analytics.test.ts).

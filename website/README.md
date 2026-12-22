@@ -1,12 +1,12 @@
 # Everkeep website
 
-One static deployment serves the landing page at `/`, web vaults at `/app/`, purchase confirmation at `/buy/success`, and shared-vault sign-in and invitation acceptance at `/share/`.
+One Vercel project serves the homepage, five campaign pages, the internal growth dashboard, web vaults at `/app/`, purchase confirmation at `/buy/success`, and shared-vault sign-in and invitation acceptance at `/share/`.
 
 ## Develop and deploy
 
 Install dependencies in both the repository root and `website` (`npm ci` in each).
 Run `npm run dev:local` from the root for local purchase testing. It runs local Supabase, the sharing function, Stripe webhook forwarding, and the website together. See [local billing setup](../supabase/README.md#email-based-lifetime-purchases). Development refuses hosted Supabase endpoints to prevent accidental writes to the hosted database. `npm run website:dev` starts only the website and requires the local backend and Stripe listener to be running separately.
-Set `VITE_SHARING_ENDPOINT=https://PROJECT_REF.supabase.co/functions/v1/sharing` and a live `VITE_STRIPE_PAYMENT_LINK` in `website/.env.production.local` or the host build environment, then run `npm run website:build` from the root. Publish the entire `website/dist` directory as one deployment. `sharing:build` is a compatibility alias for this same build.
+Set `VITE_SHARING_ENDPOINT=https://PROJECT_REF.supabase.co/functions/v1/sharing` and a live `VITE_STRIPE_PAYMENT_LINK` in `website/.env.production.local` or the host build environment, then run `npm run website:build` from the root. The repository-root Vercel project packages the marketing function with the built website. A static-only host can serve the default pages. `sharing:build` is a compatibility alias for this same build.
 
 Serve `/app/` from `app/index.html` and `/share/` from `share/index.html` (including on reload), redirect `/share` to `/share/`, and rewrite `/buy/success` to the root `index.html`. Invitation links use `/share/#vault/VAULT_ID`; their hash survives sign-in. Set the Supabase `SHARING_PUBLIC_URL` secret to `https://YOUR_WEBSITE/share`. Supabase remains the API/Auth/Storage backend; there is no separate recipient website deployment.
 
@@ -40,37 +40,8 @@ Purchases use the checkout email. `/buy/success` explains downloading and signin
 
 Production builds reject sandbox Stripe links; local development rejects live links. Keep local sandbox configuration in `website/.env.development.local` and `supabase/.env.local`, separate from production secrets. Root `.env.local` contains live Stripe credentials and is gitignored; it is never loaded by the local development launcher.
 
-## Audit follow-up content
+## Marketing and growth
 
-The build emits static homepage HTML, `/vs/trustworthy`, `/vs/local-legacy-vault`,
-`/vs/nokbox`, `/refunds`, `robots.txt`, `sitemap.xml`, and `llms.txt`. Routes are
-configured in the root Vercel configuration and the `_redirects` fallback.
-Comparison facts live in `src/content/comparisons.ts`; recheck the linked vendor
-sources when updating the October 2, 2026 date. Do not invent competitor limitations.
-The sitemap lists public marketing pages and excludes authenticated `/app/`, `/share/` and
-checkout confirmation. Canonical URLs use `https://www.useeverkeep.com`.
+The homepage, campaign pages and their social metadata use the content in `src/content/landings.ts`. The comparison pages retain their dated vendor sources. The approved testimonials collection is empty. The folder `public/preview` contains captures from fictional product fixtures.
 
-Outstanding owner content:
-
-- D3.2 (0/5): `src/content/trust.ts` has an empty `testimonials` array. Add 3–5
-  consented, specific outcome quotes with first name, context, and a local photo
-  path. The section is already wired between guided sections and pricing, and
-  stays hidden until real content exists. Do not put example quotes in production.
-- D1.5 (2/3): fill `productPreview` in `src/content/trust.ts` with a screenshot of realistic, fictional vault data and its
-  prepared family packet. The existing demo poster shows the introductory prompt,
-  not a completed record; do not present it as a customer's vault or an outcome.
-- D1.4 (2/3): confirm whether hosted storage is included in Lifetime and its limits.
-  Fill `hostedStorageAnswer` in `src/content/trust.ts` to enable the FAQ and its
-  matching schema. The shutdown FAQ states the actual service dependency;
-  hosted sharing and access-controlled files do not work after the key service closes.
-- D3.3 (1/4): founder story/block and about page omitted at the owner's request.
-- D3.5 (0/3): release-history link added; independent reviews, press, and community
-  evidence still require real sources. Do not imply GitHub releases are endorsements.
-- D4.3 (2/5): no launch discount was supplied, so no discount or fictitious original
-  price is published. The badge says Recommended rather than claiming popularity.
-
-Refund terms use support@useeverkeep.com and the audit's 30-day full-refund promise.
-Release activity is the latest stable release's installer download total (DMG/EXE),
-not unique users, and is hidden when unavailable or zero. Avatars require consent.
-The suggested “less than one month” subscription claim was corrected to less than
-one year of Trustworthy Silver ($120, billed annually), with a source on the comparison page.
+The three comparison routes and refund page use the same opt-in controls. The sitemap contains public landing pages, comparisons and refund terms. Private vaults, admin reports and payment confirmation stay out of it. [Growth setup, events, reporting and experiments](GROWTH.md)

@@ -7,12 +7,12 @@
     "dev": "vite",
     "build": "node scripts/build.mjs",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:growth": "node --test scripts/test-growth.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.2",
     "@fontsource-variable/source-sans-3": "^5.3.2",
-    "@segment/analytics-next": "^1.84.3",
     "clsx": "^2.1.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
