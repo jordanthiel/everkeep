@@ -21,7 +21,9 @@ try {
   const faqSchema = faqs => ({ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqs.map(([question, answer]) => ({ '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer } })) })
   const api=env.VITE_SHARING_ENDPOINT || env.VITE_SHARING_API_URL || ''
   const pay=env.VITE_STRIPE_PAYMENT_LINK || 'https://buy.stripe.com/test_everkeep_lifetime'
-  const template=(await readFile('dist/index.html','utf8')).replace('</head>', '<meta name="growth-api" content="'+escape(api)+'"/><meta name="everkeep-checkout" content="'+escape(pay)+'"/></head>')
+  const commit = process.env.VERCEL_GIT_COMMIT_SHA || ''
+  const revision = /^[0-9a-f]{40}$/.test(commit) ? '<meta name="everkeep-release" content="' + commit + '"/>' : ''
+  const template=(await readFile('dist/index.html','utf8')).replace('</head>', revision + '<meta name="growth-api" content="'+escape(api)+'"/><meta name="everkeep-checkout" content="'+escape(pay)+'"/></head>')
   await writeFile('dist/landing-shell.html',template)
   await mkdir('dist/growth-fallback',{recursive:true})
   for(const path of pages){

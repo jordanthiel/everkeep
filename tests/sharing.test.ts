@@ -322,7 +322,7 @@ describe('end-to-end encrypted web and desktop transport', () => {
     await client.verify(challengeId,email,mails.at(-1)!.text.match(/\b\d{6}\b/)![0])
   }
   it('records a verified signup, completed vault setup and first committed record without capturing private inputs',async()=>{
-    db.exec(readFileSync('supabase/migrations/20261222031000_growth.sql','utf8').split('ALTER TABLE growth_visitors ENABLE')[0])
+    db.exec(readFileSync('supabase/migrations/20261222082822_growth.sql','utf8').split('ALTER TABLE growth_visitors ENABLE')[0])
     environment.GROWTH_ENABLED=true
     const visitor=randomUUID(),owner=deviceClient(),email='growth-fixture@example.org'
     const send=(name:string)=>call('/growth/events','','POST',{v:1,consent:true,id:randomUUID(),visitor,name,page:'/family',at:Date.now()})

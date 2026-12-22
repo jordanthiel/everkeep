@@ -114,7 +114,7 @@ describe('email billing', () => {
 
 describe('consented first-party conversion ledger',()=>{
   function enableGrowth(){
-    db.exec(readFileSync('supabase/migrations/20261222031000_growth.sql','utf8').split('ALTER TABLE growth_visitors ENABLE')[0])
+    db.exec(readFileSync('supabase/migrations/20261222082822_growth.sql','utf8').split('ALTER TABLE growth_visitors ENABLE')[0])
     env.GROWTH_ENABLED=true
   }
   const today=()=>new Date().toISOString().slice(0,10)
@@ -174,7 +174,7 @@ describe('consented first-party conversion ledger',()=>{
 })
 
 describe('growth configuration and retention',()=>{
-  const migration=readFileSync('supabase/migrations/20261222031000_growth.sql','utf8')
+  const migration=readFileSync('supabase/migrations/20261222082822_growth.sql','utf8')
   beforeEach(()=>{db.exec(migration.split('ALTER TABLE growth_visitors ENABLE')[0]);env.GROWTH_ENABLED=true})
   const post=(path:string,input:unknown,token='')=>call('/growth/'+path,token,'POST',JSON.stringify(input))
   it('accepts only encountered eligible variants, protects concurrent edits, and rolls back a promoted default',async()=>{
@@ -209,17 +209,19 @@ describe('growth configuration and retention',()=>{
     db.prepare('UPDATE growth_visitors SET born=? WHERE id=?').run(cutoff-1,old)
     db.prepare('INSERT INTO growth_accounts(account_id,visitor) VALUES(?,?)').run(randomUUID(),old)
     db.prepare('INSERT INTO growth_forget VALUES(?,?)').run(randomUUID(),cutoff-1)
-    const deletes=migration.match(/DELETE FROM growth_(?:events|visitors|sync|forget) WHERE [^;]+;/g)!
-    for(const sql of deletes)db.exec(sql.replaceAll('cutoff',String(cutoff)))
+    const retention = readFileSync('supabase/migrations/20261222103150_growth_retention.sql','utf8')
+    const deletes = retention.match(/DELETE FROM public\.growth_(?:events|visitors|sync|forget) WHERE [^;]+;/g)!
+    expect(deletes).toHaveLength(4)
+    for (const sql of deletes) db.exec(sql.replace('public.', '').replaceAll("floor(extract(epoch from now() - interval '90 days') * 1000)", String(cutoff)))
     expect(db.prepare('SELECT visitor FROM growth_events').all()).toEqual([{visitor:recent}])
     expect(db.prepare('SELECT COUNT(*) AS n FROM growth_accounts').get()).toEqual({n:0})
     expect(db.prepare('SELECT COUNT(*) AS n FROM growth_forget').get()).toEqual({n:0})
-    expect(migration).toContain("cron.schedule('everkeep-growth-retention'")
+    expect(retention).toContain("cron.schedule('everkeep-growth-retention'")
   })
 })
 
 it('distinguishes a completed asynchronous checkout from a settled payment',async()=>{
-  db.exec(readFileSync('supabase/migrations/20261222031000_growth.sql','utf8').split('ALTER TABLE growth_visitors ENABLE')[0])
+  db.exec(readFileSync('supabase/migrations/20261222082822_growth.sql','utf8').split('ALTER TABLE growth_visitors ENABLE')[0])
   env.GROWTH_ENABLED=true
   const visitor=randomUUID(),id=randomUUID()
   const post=(route:string,data:unknown)=>call('/growth/'+route,'','POST',JSON.stringify(data))
@@ -235,7 +237,7 @@ it('distinguishes a completed asynchronous checkout from a settled payment',asyn
 })
 
 it('reconciles one acquired visitor through verified signup, encrypted activation and paid checkout', async () => {
-  db.exec(readFileSync('supabase/migrations/20261222031000_growth.sql','utf8').split('ALTER TABLE growth_visitors ENABLE')[0])
+  db.exec(readFileSync('supabase/migrations/20261222082822_growth.sql','utf8').split('ALTER TABLE growth_visitors ENABLE')[0])
   env.GROWTH_ENABLED = true
   const visitor = randomUUID(), reference = randomUUID(), page = '/family'
   const touch = { page, device: 'mobile', source: 'newsletter', campaign: 'household-launch' }
@@ -277,7 +279,7 @@ it('grants paid access even if growth reporting needs a webhook retry', async ()
   expect((await webhook()).status).toBe(500)
   const account=await signIn()
   expect(await plan(account.token)).toMatchObject({product:'lifetime',orderId:'cs_purchase'})
-  db.exec(readFileSync('supabase/migrations/20261222031000_growth.sql','utf8').split('ALTER TABLE growth_visitors ENABLE')[0])
+  db.exec(readFileSync('supabase/migrations/20261222082822_growth.sql','utf8').split('ALTER TABLE growth_visitors ENABLE')[0])
   expect((await webhook()).ok).toBe(true)
   expect(db.prepare('SELECT COUNT(*) AS n,SUM(paid_cents) AS cents FROM billing_orders').get()).toEqual({n:1,cents:7900})
 })

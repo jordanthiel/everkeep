@@ -29,17 +29,3 @@ ALTER TABLE growth_spend ENABLE ROW LEVEL SECURITY;
 ALTER TABLE billing_growth_checkouts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE billing_refund_totals ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON growth_visitors,growth_sync,growth_accounts,growth_events,growth_forget,growth_quality,growth_config,growth_spend,billing_growth_checkouts,billing_refund_totals FROM anon,authenticated,PUBLIC;
-
-CREATE OR REPLACE FUNCTION public.prune_growth() RETURNS void LANGUAGE plpgsql SET search_path = public AS $$
-DECLARE cutoff bigint := floor(extract(epoch from now() - interval '90 days')*1000);
-BEGIN
-  DELETE FROM billing_growth_checkouts WHERE completed_at < cutoff;
-  DELETE FROM growth_events WHERE at < cutoff;
-  DELETE FROM growth_visitors WHERE seen < cutoff OR born < cutoff;
-  DELETE FROM growth_sync WHERE touched < cutoff;
-  DELETE FROM growth_forget WHERE at < cutoff;
-  DELETE FROM growth_quality WHERE day < to_char(now() - interval '90 days','YYYY-MM-DD');
-END $$;
-REVOKE ALL ON FUNCTION public.prune_growth() FROM PUBLIC,anon,authenticated;
-CREATE EXTENSION IF NOT EXISTS pg_cron;
-SELECT cron.schedule('everkeep-growth-retention','17 4 * * *','SELECT public.prune_growth()');

@@ -1,0 +1,83 @@
+name: Verify production website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'api/**'
+      - 'vercel.json'
+      - '.github/workflows/verify-website.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: everkeep-production-website-check
+  cancel-in-progress: true
+
+jobs:
+  public-routes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check the published revision, public pages and reporting access
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import { setTimeout as sleep } from 'node:timers/promises'
+
+          const origin = 'https://www.useeverkeep.com'
+          const host = new URL(origin).host
+          const read = (url, init = {}) => fetch(url, {
+            ...init, signal: AbortSignal.timeout(10000), headers: { 'Cache-Control': 'no-cache', ...init.headers },
+          })
+          const marker = '<meta name="everkeep-release" content="' + process.env.GITHUB_SHA + '"/>'
+          const deadline = Date.now() + 9 * 60 * 1000
+          let published = false
+          while (!published && Date.now() < deadline) {
+            try {
+              const res = await read(origin + '/')
+              published = res.ok && (await res.text()).includes(marker)
+            } catch {}
+            if (!published) await sleep(10000)
+          }
+          assert.ok(published, 'Timed out waiting for this commit on the production domain')
+
+          const routes = ['/', '/family', '/estate-planning', '/legacy', '/household', '/emergency-binder']
+          let api
+          for (const path of routes) {
+            const res = await read(origin + path)
+            const html = await res.text()
+            assert.equal(res.status, 200, path)
+            assert.equal(new URL(res.url).host, host)
+            assert.equal(new URL(res.url).pathname.replace(/\/$/, ''), path.replace(/\/$/, ''))
+            assert.ok(html.includes(marker) && html.includes('rel="canonical" href="' + origin + path + '"'), path)
+            assert.ok(html.includes('data-event="primary_cta_clicked" href="/app/"'), path)
+            assert.doesNotMatch(html, /connect\.facebook\.net|\/meta-pixel\.html|cdn\.segment\.com/)
+            const checkout = new URL(html.match(/name="everkeep-checkout" content="([^"]+)"/)[1])
+            assert.equal(checkout.origin, 'https://buy.stripe.com')
+            assert.ok(!checkout.pathname.startsWith('/test_'))
+            api = new URL(html.match(/name="growth-api" content="([^"]+)"/)[1])
+            console.log('Verified ' + path)
+          }
+          for (const [path, marker] of [['/app/', 'My vaults'], ['/share/', 'Everkeep'], ['/admin/growth', 'Growth dashboard'], ['/buy/success', 'Your purchase follows your email']]) {
+            const res = await read(origin + path)
+            assert.equal(res.status, 200, path)
+            assert.ok((await res.text()).includes(marker), path)
+            console.log('Verified ' + path)
+          }
+          assert.equal(api.protocol, 'https:')
+          assert.ok(api.hostname.endsWith('.supabase.co'))
+          assert.equal(api.pathname.replace(/\/$/, ''), '/functions/v1/sharing')
+          const experience = await read(api.href.replace(/\/$/, '') + '/api/growth/experience', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin },
+            body: JSON.stringify({ page: '/' }),
+          })
+          assert.equal(experience.status, 200)
+          assert.ok(Array.isArray((await experience.json()).exposures))
+          const admin = await read(api.href.replace(/\/$/, '') + '/api/growth/admin/config', { headers: { Origin: origin } })
+          assert.equal(admin.status, 401)
+          console.log('Verified the public experience and the dashboard sign-in requirement')
+          JS
