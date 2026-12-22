@@ -36,14 +36,17 @@ jobs:
           const marker = '<meta name="everkeep-release" content="' + process.env.GITHUB_SHA + '"/>'
           const deadline = Date.now() + 9 * 60 * 1000
           let published = false
+          let lastResponse = 'No response received'
           while (!published && Date.now() < deadline) {
             try {
               const res = await read(origin + '/')
-              published = res.ok && (await res.text()).includes(marker)
+              const html = await res.text()
+              published = res.ok && html.includes(marker)
+              lastResponse = res.status + ' at ' + new URL(res.url).pathname + ', renderer=' + res.headers.get('x-everkeep-renderer')
             } catch {}
             if (!published) await sleep(10000)
           }
-          assert.ok(published, 'Timed out waiting for this commit on the production domain')
+          assert.ok(published, 'Timed out waiting for this commit on the production domain. ' + lastResponse)
 
           const routes = ['/', '/family', '/estate-planning', '/legacy', '/household', '/emergency-binder']
           let api
@@ -51,6 +54,7 @@ jobs:
             const res = await read(origin + path)
             const html = await res.text()
             assert.equal(res.status, 200, path)
+            assert.equal(res.headers.get('x-everkeep-renderer'), 'server', path)
             assert.equal(new URL(res.url).host, host)
             assert.equal(new URL(res.url).pathname.replace(/\/$/, ''), path.replace(/\/$/, ''))
             assert.ok(html.includes(marker) && html.includes('rel="canonical" href="' + origin + path + '"'), path)

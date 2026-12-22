@@ -31,3 +31,5 @@ supabase/.branches/
 !sharing/.env.example
 
 .vercel/
+
+website/.server/

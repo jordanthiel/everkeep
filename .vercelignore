@@ -40,4 +40,4 @@ website/.vercel/**
 !src/main/security/EncryptionService.ts
 
 !api
-!api/landing.ts
+!api/landing.js

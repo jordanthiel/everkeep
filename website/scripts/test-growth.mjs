@@ -1,8 +1,7 @@
 // Run against the actual Vite production output. No outbound services or billing credentials are used.
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -10,20 +9,15 @@ import { pathToFileURL } from 'node:url'
 const repo = resolve(import.meta.dirname, '../..')
 const output = resolve(repo, 'website/dist')
 const tmp = await mkdtemp(join(tmpdir(), 'everkeep-growth-test-'))
-const file = join(tmp, 'entry.cjs')
-await build({
-  entryPoints: [join(repo, 'api/landing.ts')],
-  outfile: file,
-  bundle: true,
-  jsx: 'automatic',
-  platform: 'node',
-  format: 'cjs',
-})
-const { default: module } = await import(pathToFileURL(file).href)
-const handle = module.default, old = process.cwd(), original = globalThis.fetch
-process.chdir(repo)
+const api = join(tmp, 'api')
+const server = join(tmp, 'website/.server')
+await mkdir(api)
+await mkdir(server, { recursive: true })
+await copyFile(join(repo, 'api/landing.js'), join(api, 'landing.js'))
+await copyFile(join(repo, 'website/.server/landing.cjs'), join(server, 'landing.cjs'))
+const { default: handle } = await import(pathToFileURL(join(api, 'landing.js')).href)
+const original = globalThis.fetch
 after(async () => {
-  process.chdir(old)
   globalThis.fetch = original
   await rm(tmp, { recursive: true, force: true })
 })
@@ -92,6 +86,7 @@ test('the normal hosting handler assigns before first paint, respects privacy he
   const personal = await render({ cookie })
   assert.match(personal.body, /<h1[^>]*>A private first paint<\/h1>/)
   assert.equal(personal.h['Cache-Control'], 'private, no-store')
+  assert.equal(personal.h['X-Everkeep-Renderer'], 'server')
   assert.ok(!personal.body.includes(cookie.split('=')[1]))
   const denied = await render({ cookie, 'sec-gpc': '1' })
   assert.ok(!sent.visitor)
@@ -100,6 +95,35 @@ test('the normal hosting handler assigns before first paint, respects privacy he
     throw Error('offline')
   }
   assert.match((await render({ cookie })).body, /<h1[^>]*>Give your family a place/)
+})
+test('a cold function without its renderer redirects to a working static page', async () => {
+  const empty = join(tmp, 'incomplete/api')
+  await mkdir(empty, { recursive: true })
+  await copyFile(join(repo, 'api/landing.js'), join(empty, 'landing.js'))
+  const { default: incomplete } = await import(pathToFileURL(join(empty, 'landing.js')).href)
+  const headers = {}
+  const res = { setHeader: (k,v) => { headers[k] = v }, end() {}, statusCode: 200 }
+  await incomplete({ url: '/api/landing?landingPath=/family', method: 'GET', headers: {} }, res)
+  assert.equal(res.statusCode, 307)
+  assert.equal(headers.Location, '/growth-fallback/family.html')
+  await access(join(output, headers.Location))
+  const previousEnvironment = process.env.VERCEL_ENV
+  try {
+    process.env.VERCEL_ENV = 'production'
+    globalThis.fetch = async (url) => {
+      assert.equal(String(url), 'https://www.useeverkeep.com/growth-fallback/family.html')
+      return new Response(await readFile(join(output, headers.Location)), { headers: { 'Content-Type': 'text/html' } })
+    }
+    let html
+    const live = { setHeader() {}, end(body) { html = body }, statusCode: 200 }
+    await incomplete({ url: '/family', method: 'GET', headers: {} }, live)
+    assert.equal(live.statusCode, 200)
+    assert.ok(html.includes('data-event="primary_cta_clicked"'))
+  } finally {
+    if (previousEnvironment === undefined) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV = previousEnvironment
+    globalThis.fetch = original
+  }
 })
 test('measures the initial homepage transfer and checks the shared CSS breakpoints', async (t) => {
   const html = await readFile(entryFor('/'), 'utf8')

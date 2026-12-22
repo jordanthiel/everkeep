@@ -25,6 +25,23 @@ try {
   const revision = /^[0-9a-f]{40}$/.test(commit) ? '<meta name="everkeep-release" content="' + commit + '"/>' : ''
   const template=(await readFile('dist/index.html','utf8')).replace('</head>', revision + '<meta name="growth-api" content="'+escape(api)+'"/><meta name="everkeep-checkout" content="'+escape(pay)+'"/></head>')
   await writeFile('dist/landing-shell.html',template)
+  await mkdir('.server', { recursive: true })
+  await build({
+    entryPoints: ['server/landing.ts'],
+    outfile: '.server/landing.cjs',
+    bundle: true,
+    platform: 'node',
+    target: 'node20',
+    format: 'cjs',
+    jsx: 'automatic',
+    minify: true,
+    define: {
+      LANDING_SHELL: JSON.stringify(template),
+      SHARING_ENDPOINT: JSON.stringify(api),
+      CHECKOUT_LINK: JSON.stringify(pay),
+      'process.env.NODE_ENV': '"production"',
+    },
+  })
   await mkdir('dist/growth-fallback',{recursive:true})
   for(const path of pages){
     const html=renderLanding(template,path,pay)

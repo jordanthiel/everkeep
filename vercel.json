@@ -25,31 +25,31 @@
   "rewrites": [
     {
       "source": "/",
-      "destination": "/growth-fallback/home.html"
+      "destination": "/api/landing?landingPath=/"
     },
     {
       "source": "/index.html",
-      "destination": "/growth-fallback/home.html"
+      "destination": "/api/landing?landingPath=/"
     },
     {
       "source": "/family",
-      "destination": "/growth-fallback/family.html"
+      "destination": "/api/landing?landingPath=/family"
     },
     {
       "source": "/estate-planning",
-      "destination": "/growth-fallback/estate-planning.html"
+      "destination": "/api/landing?landingPath=/estate-planning"
     },
     {
       "source": "/legacy",
-      "destination": "/growth-fallback/legacy.html"
+      "destination": "/api/landing?landingPath=/legacy"
     },
     {
       "source": "/household",
-      "destination": "/growth-fallback/household.html"
+      "destination": "/api/landing?landingPath=/household"
     },
     {
       "source": "/emergency-binder",
-      "destination": "/growth-fallback/emergency-binder.html"
+      "destination": "/api/landing?landingPath=/emergency-binder"
     },
     {
       "source": "/admin/growth",
@@ -85,8 +85,8 @@
     }
   ],
   "functions": {
-    "api/landing.ts": {
-      "includeFiles": "website/dist/landing-shell.html"
+    "api/landing.js": {
+      "includeFiles": "website/.server/landing.cjs"
     }
   }
 }
